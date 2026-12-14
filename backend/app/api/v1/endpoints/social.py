@@ -59,7 +59,7 @@ from app.services.s3_service import (
 
 router = APIRouter(prefix="/social", tags=["Social Collaboration (Spotlight & Moments)"])
 
-BASE_LOCAL_UPLOADS = Path(__file__).resolve().parents[4] / "uploads"
+BASE_LOCAL_UPLOADS = Path("/tmp/uploads") if os.getenv("VERCEL") else (Path(__file__).resolve().parents[4] / "uploads")
 LOCAL_SPOTLIGHT_DIR = BASE_LOCAL_UPLOADS / S3_ZONE_SPOTLIGHT
 LOCAL_MOMENTS_DIR = BASE_LOCAL_UPLOADS / S3_ZONE_MOMENTS
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}

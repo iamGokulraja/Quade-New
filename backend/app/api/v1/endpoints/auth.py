@@ -580,7 +580,11 @@ async def upload_profile_avatar(
             avatar_url = ""
 
     if not avatar_url:
-        local_dir = Path(__file__).resolve().parents[4] / "uploads" / "avatars"
+        local_dir = (
+            Path("/tmp/uploads/avatars")
+            if os.getenv("VERCEL")
+            else (Path(__file__).resolve().parents[4] / "uploads" / "avatars")
+        )
         local_dir.mkdir(parents=True, exist_ok=True)
         (local_dir / unique_name).write_bytes(data)
         avatar_url = f"/api/v1/auth/avatars/{unique_name}"
@@ -597,7 +601,12 @@ def serve_local_avatar(filename: str):
     from pathlib import Path
     from fastapi.responses import FileResponse
 
-    path = Path(__file__).resolve().parents[4] / "uploads" / "avatars" / os.path.basename(filename)
+    base_avatars = (
+        Path("/tmp/uploads/avatars")
+        if os.getenv("VERCEL")
+        else (Path(__file__).resolve().parents[4] / "uploads" / "avatars")
+    )
+    path = base_avatars / os.path.basename(filename)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Avatar not found.")
     return FileResponse(path)

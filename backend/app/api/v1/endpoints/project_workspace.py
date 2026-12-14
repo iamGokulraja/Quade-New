@@ -45,8 +45,12 @@ from app.services import s3_presign
 
 router = APIRouter()
 
-UNIFIED_STORAGE_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "cloud_storage", "unified_s3")
+UNIFIED_STORAGE_ROOT = (
+    "/tmp/cloud_storage/unified_s3"
+    if os.getenv("VERCEL")
+    else os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "cloud_storage", "unified_s3")
+    )
 )
 os.makedirs(UNIFIED_STORAGE_ROOT, exist_ok=True)
 
