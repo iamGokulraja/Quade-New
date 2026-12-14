@@ -152,10 +152,10 @@ function ChatAvatar({
       ) : (
         <div
           style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.36)) }}
-          className={`rounded-full flex items-center justify-center font-bold text-white border border-blue-400/20 ${
+          className={`rounded-full flex items-center justify-center font-bold text-white border border-[#a98ae8]/30 ${
             isGroup
-              ? 'bg-gradient-to-br from-blue-600/80 to-indigo-700/80'
-              : 'bg-[#1a325c]'
+              ? 'bg-gradient-to-br from-[#a98ae8]/80 to-violet-600/80'
+              : 'bg-[#241f38]'
           }`}
         >
           {isGroup ? <UsersRound className="w-4 h-4" /> : getInitials(name)}
@@ -163,7 +163,7 @@ function ChatAvatar({
       )}
       {!isGroup && (
         <span
-          className={`absolute bottom-0 right-0 rounded-full border-2 border-[#0D1628] ${
+          className={`absolute bottom-0 right-0 rounded-full border-2 border-[#141520] ${
             online ? 'bg-emerald-400' : 'bg-slate-500'
           }`}
           style={{ width: Math.max(10, Math.round(size * 0.28)), height: Math.max(10, Math.round(size * 0.28)) }}
@@ -537,15 +537,15 @@ export default function TeamConnectPage() {
 
   return (
     <DashboardLayout title="Team Connect">
-      <div className="flex h-[calc(100vh-115px)] min-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-[#0B1120] shadow-2xl">
+      <div className="flex h-[calc(100vh-115px)] min-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-[#101116] shadow-2xl">
         {/* ───────── LEFT PANE: NAVIGATION ───────── */}
         <section
-          className={`${showListOnMobile ? 'flex' : 'hidden'} w-full shrink-0 flex-col border-r border-slate-800/90 bg-[#0D1628] md:flex md:w-80`}
+          className={`${showListOnMobile ? 'flex' : 'hidden'} w-full shrink-0 flex-col border-r border-[#25273a] bg-[#141520] md:flex md:w-80`}
         >
-          <div className="space-y-3 border-b border-slate-800/90 p-4">
+          <div className="space-y-3 border-b border-[#25273a] p-4">
             <div className="flex items-center justify-between">
               <h1 className="flex items-center gap-2 text-lg font-bold text-white">
-                <MessageCircle className="w-5 h-5 text-blue-400" />
+                <MessageCircle className="w-5 h-5 text-[#a98ae8]" />
                 <span>Team Connect</span>
               </h1>
             </div>
@@ -557,7 +557,7 @@ export default function TeamConnectPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search people, groups, messages"
-                className="w-full rounded-xl border border-slate-700/80 bg-[#0B1120] py-2.5 pl-9 pr-8 text-sm text-white outline-none placeholder:text-slate-500 focus:border-blue-500 transition"
+                className="w-full rounded-xl border border-[#25273a] bg-[#101116] py-2.5 pl-9 pr-8 text-sm text-white outline-none placeholder:text-slate-500 focus:border-[#a98ae8] transition"
               />
               {q && (
                 <button
@@ -579,7 +579,7 @@ export default function TeamConnectPage() {
                   setModalSearch('');
                   setModal('new');
                 }}
-                className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white hover:bg-blue-500 shadow-md shadow-blue-600/20 transition"
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#a98ae8] py-2.5 text-xs font-semibold text-white hover:bg-[#9a78e0] shadow-md shadow-[#a98ae8]/20 transition"
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
                 <span>New message</span>
@@ -593,7 +593,7 @@ export default function TeamConnectPage() {
                   setGroupMembers(new Set());
                   setModal('group');
                 }}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-600/90 bg-transparent py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800/80 transition"
+                className="flex items-center justify-center gap-2 rounded-xl border border-[#343440] bg-transparent py-2.5 text-xs font-semibold text-slate-200 hover:bg-[#1a1b26] transition"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Create group</span>
@@ -602,7 +602,7 @@ export default function TeamConnectPage() {
 
             {/* 3 Tabs: Groups | Direct | Files */}
             {!s && (
-              <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#0B1120] p-1 border border-slate-800/70">
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#101116] p-1 border border-[#25273a]">
                 {TABS.map(([k, label, Icon]) => (
                   <button
                     key={k}
@@ -613,7 +613,7 @@ export default function TeamConnectPage() {
                     }}
                     className={`relative flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
                       tab === k
-                        ? 'bg-blue-600 text-white shadow-sm'
+                        ? 'bg-[#a98ae8] text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -680,7 +680,7 @@ export default function TeamConnectPage() {
                     onClick={() => openThread(m.thread_id)}
                     className="block w-full px-4 py-2.5 text-left hover:bg-white/[0.04] transition"
                   >
-                    <span className="block truncate text-xs font-semibold text-blue-300">
+                    <span className="block truncate text-xs font-semibold text-[#cbb5f5]">
                       {byId[m.thread_id]?.name || m.sender_name}
                     </span>
                     <span className="block truncate text-sm text-slate-200">{m.message}</span>
@@ -716,7 +716,7 @@ export default function TeamConnectPage() {
                       onClick={() => openThread(t.thread_id)}
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left transition ${
                         isActive
-                          ? 'bg-[#172847] border-l-2 border-blue-500'
+                          ? 'bg-[#a98ae8]/15 border-l-2 border-[#a98ae8]'
                           : 'hover:bg-white/[0.04]'
                       }`}
                     >
@@ -731,7 +731,7 @@ export default function TeamConnectPage() {
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-semibold text-white flex items-center gap-1.5">
                             <span className="truncate">{t.name}</span>
-                            {isPinned && <Pin className="w-3 h-3 text-blue-400 shrink-0" />}
+                            {isPinned && <Pin className="w-3 h-3 text-[#a98ae8] shrink-0" />}
                             {isMuted && <BellOff className="w-3 h-3 text-slate-500 shrink-0" />}
                           </span>
                           <span className="text-[11px] text-slate-400 shrink-0">
@@ -754,18 +754,18 @@ export default function TeamConnectPage() {
 
         {/* ───────── CENTER PANE: CONVERSATION / FILES ───────── */}
         <section
-          className={`${showListOnMobile ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 bg-[#0B1120]`}
+          className={`${showListOnMobile ? 'hidden md:flex' : 'flex'} min-w-0 flex-1 bg-[#101116]`}
         >
           {activeThread ? (
             <>
               <div className="flex min-w-0 flex-1 flex-col">
                 {/* Conversation Top Bar */}
-                <header className="flex items-center justify-between gap-3 border-b border-slate-800/90 bg-[#0D1628]/80 px-4 py-3">
+                <header className="flex items-center justify-between gap-3 border-b border-[#25273a] bg-[#141520] px-4 py-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <button
                       type="button"
                       onClick={closeThread}
-                      className="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white"
+                      className="md:hidden p-1.5 rounded-lg text-slate-400 hover:bg-[#1a1b26] hover:text-white"
                       aria-label="Back to list"
                     >
                       <ArrowLeft className="w-4 h-4" />
@@ -814,7 +814,7 @@ export default function TeamConnectPage() {
                       title="Search in conversation"
                       className={`p-2 rounded-lg transition ${
                         inChatSearchOpen
-                          ? 'bg-blue-600/20 text-blue-300'
+                          ? 'bg-[#a98ae8]/20 text-[#cbb5f5]'
                           : 'hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
@@ -826,7 +826,7 @@ export default function TeamConnectPage() {
                       title="Toggle details panel"
                       className={`p-2 rounded-lg transition ${
                         showDetails
-                          ? 'bg-blue-600/20 text-blue-300'
+                          ? 'bg-[#a98ae8]/20 text-[#cbb5f5]'
                           : 'hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
@@ -837,7 +837,7 @@ export default function TeamConnectPage() {
 
                 {/* Optional Inline In-Chat Search Bar */}
                 {inChatSearchOpen && (
-                  <div className="flex items-center gap-2 border-b border-slate-800/90 bg-[#0D1628]/60 px-4 py-2">
+                  <div className="flex items-center gap-2 border-b border-[#25273a] bg-[#141520]/80 px-4 py-2">
                     <Search className="w-3.5 h-3.5 text-slate-500" />
                     <input
                       value={inChatSearch}
@@ -894,7 +894,7 @@ export default function TeamConnectPage() {
                         <React.Fragment key={m.id}>
                           {showDatePill && (
                             <div className="flex justify-center my-2">
-                              <span className="px-3 py-1 rounded-full bg-[#172135] border border-white/10 text-[11px] font-medium text-slate-300">
+                              <span className="px-3 py-1 rounded-full bg-[#1a1b26] border border-white/10 text-[11px] font-medium text-slate-300">
                                 {curDateLabel}
                               </span>
                             </div>
@@ -902,7 +902,7 @@ export default function TeamConnectPage() {
 
                           {isGroupSystem ? (
                             <div className="flex justify-center my-2">
-                              <span className="px-3.5 py-1.5 rounded-full bg-blue-500/10 border border-blue-400/25 text-xs text-blue-200">
+                              <span className="px-3.5 py-1.5 rounded-full bg-[#a98ae8]/10 border border-[#a98ae8]/30 text-xs text-[#d1beff]">
                                 {m.message.replace(/^\[GROUP:[^\]]+\]\s*/, '')}
                               </span>
                             </div>
@@ -920,12 +920,12 @@ export default function TeamConnectPage() {
                                 <div
                                   className={`rounded-2xl px-4 py-2.5 shadow-sm ${
                                     isMine
-                                      ? 'bg-blue-600 text-white rounded-br-sm'
-                                      : 'bg-[#152036] border border-white/10 text-slate-100 rounded-bl-sm'
+                                      ? 'bg-[#a98ae8] text-white rounded-br-sm'
+                                      : 'bg-[#1a1b26] border border-white/10 text-slate-100 rounded-bl-sm'
                                   }`}
                                 >
                                   {!isMine && activeThread.type === 'group' && (
-                                    <div className="text-[11px] font-semibold text-cyan-300 mb-0.5">
+                                    <div className="text-[11px] font-semibold text-[#36c9c0] mb-0.5">
                                       {m.sender_name}
                                     </div>
                                   )}
@@ -934,12 +934,12 @@ export default function TeamConnectPage() {
                                   </p>
                                   <div
                                     className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
-                                      isMine ? 'text-blue-100/80' : 'text-slate-400'
+                                      isMine ? 'text-white/80' : 'text-slate-400'
                                     }`}
                                   >
                                     {isPinned && <Pin className="w-2.5 h-2.5 text-amber-300" />}
                                     <span>{fmtTime(m.created_at)}</span>
-                                    {isMine && <CheckCheck className="w-3 h-3 text-cyan-200" />}
+                                    {isMine && <CheckCheck className="w-3 h-3 text-white/90" />}
                                   </div>
                                 </div>
                                 <button
@@ -965,10 +965,10 @@ export default function TeamConnectPage() {
                 </div>
 
                 {/* Bottom Message Composer with Attach + Emoji Picker */}
-                <div className="relative border-t border-slate-800/90 bg-[#0B1120] px-4 py-3">
+                <div className="relative border-t border-[#25273a] bg-[#101116] px-4 py-3">
                   {/* Floating 8-Column Emoji Picker */}
                   {showEmoji && (
-                    <div className="absolute bottom-16 left-4 z-30 w-72 rounded-2xl border border-slate-700/80 bg-[#121c30] p-3 shadow-2xl">
+                    <div className="absolute bottom-16 left-4 z-30 w-72 rounded-2xl border border-[#25273a] bg-[#141520] p-3 shadow-2xl">
                       <div className="grid grid-cols-8 gap-1">
                         {EMOJI_GRID.map((emoji) => (
                           <button
@@ -1015,7 +1015,7 @@ export default function TeamConnectPage() {
                       title="Insert emoji"
                       className={`p-2 rounded-lg transition ${
                         showEmoji
-                          ? 'bg-blue-600/20 text-blue-300'
+                          ? 'bg-[#a98ae8]/20 text-[#cbb5f5]'
                           : 'text-slate-400 hover:bg-white/[0.06] hover:text-white'
                       }`}
                     >
@@ -1036,13 +1036,13 @@ export default function TeamConnectPage() {
                         }
                       }}
                       placeholder="Type a message (Enter to send, Shift+Enter for a new line)"
-                      className="flex-1 resize-none rounded-xl border border-slate-700/80 bg-[#0D1628] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none max-h-28"
+                      className="flex-1 resize-none rounded-xl border border-[#25273a] bg-[#141520] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-[#a98ae8] focus:outline-none max-h-28"
                     />
 
                     <button
                       type="submit"
                       disabled={!draft.trim() || sendMutation.isPending}
-                      className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white shadow-md shadow-blue-600/25 transition shrink-0"
+                      className="p-2.5 rounded-xl bg-[#a98ae8] hover:bg-[#9a78e0] disabled:opacity-40 text-white shadow-md shadow-[#a98ae8]/20 transition shrink-0"
                       aria-label="Send message"
                     >
                       <Send className="w-4 h-4" />
@@ -1053,8 +1053,8 @@ export default function TeamConnectPage() {
 
               {/* ───────── RIGHT PANE: CONTACT / GROUP DETAILS ───────── */}
               {showDetails && (
-                <aside className="fixed inset-y-0 right-0 z-40 w-[min(22rem,100vw)] border-l border-slate-800/90 bg-[#0D1628] flex flex-col shadow-2xl xl:static xl:z-auto xl:w-80 xl:shrink-0 xl:shadow-none">
-                  <div className="flex items-center justify-between border-b border-slate-800/90 px-4 py-3.5">
+                <aside className="fixed inset-y-0 right-0 z-40 w-[min(22rem,100vw)] border-l border-[#25273a] bg-[#141520] flex flex-col shadow-2xl xl:static xl:z-auto xl:w-80 xl:shrink-0 xl:shadow-none">
+                  <div className="flex items-center justify-between border-b border-[#25273a] px-4 py-3.5">
                     <h3 className="text-sm font-bold text-white">
                       {activeThread.type === 'group' ? 'Group Info' : 'Contact'}
                     </h3>
@@ -1103,8 +1103,8 @@ export default function TeamConnectPage() {
                         onClick={() => toggleMute(activeThread.thread_id)}
                         className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold transition ${
                           mutedThreads.has(activeThread.thread_id)
-                            ? 'border-blue-500/50 bg-blue-600/15 text-blue-300'
-                            : 'border-slate-700/90 bg-transparent text-slate-200 hover:bg-white/[0.05]'
+                            ? 'border-[#a98ae8]/50 bg-[#a98ae8]/15 text-[#cbb5f5]'
+                            : 'border-[#25273a] bg-transparent text-slate-200 hover:bg-white/[0.05]'
                         }`}
                       >
                         {mutedThreads.has(activeThread.thread_id) ? (
@@ -1119,8 +1119,8 @@ export default function TeamConnectPage() {
                         onClick={() => togglePinThread(activeThread.thread_id)}
                         className={`flex items-center justify-center gap-2 rounded-xl border py-2.5 text-xs font-semibold transition ${
                           pinnedThreads.has(activeThread.thread_id)
-                            ? 'border-blue-500/50 bg-blue-600/15 text-blue-300'
-                            : 'border-slate-700/90 bg-transparent text-slate-200 hover:bg-white/[0.05]'
+                            ? 'border-[#a98ae8]/50 bg-[#a98ae8]/15 text-[#cbb5f5]'
+                            : 'border-[#25273a] bg-transparent text-slate-200 hover:bg-white/[0.05]'
                         }`}
                       >
                         <Pin className="w-3.5 h-3.5" />
@@ -1129,7 +1129,7 @@ export default function TeamConnectPage() {
                     </div>
 
                     {/* Pinned Messages */}
-                    <div className="border-t border-slate-800/90 pt-4">
+                    <div className="border-t border-[#25273a] pt-4">
                       <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 mb-2">
                         Pinned Messages
                       </p>
@@ -1140,10 +1140,10 @@ export default function TeamConnectPage() {
                           {pinnedMessagesInThread.map((pm) => (
                             <div
                               key={pm.id}
-                              className="rounded-xl bg-[#0B1120] border border-slate-800 p-2.5 text-xs text-slate-200"
+                              className="rounded-xl bg-[#101116] border border-[#25273a] p-2.5 text-xs text-slate-200"
                             >
                               <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
-                                <span className="font-semibold text-blue-300">{pm.sender_name}</span>
+                                <span className="font-semibold text-[#cbb5f5]">{pm.sender_name}</span>
                                 <button
                                   type="button"
                                   onClick={() => togglePinMessage(pm.id)}
@@ -1160,7 +1160,7 @@ export default function TeamConnectPage() {
                     </div>
 
                     {/* Shared Files */}
-                    <div className="border-t border-slate-800/90 pt-4">
+                    <div className="border-t border-[#25273a] pt-4">
                       <div className="flex items-center justify-between mb-3">
                         <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500">
                           Shared Files
@@ -1171,7 +1171,7 @@ export default function TeamConnectPage() {
                             closeThread();
                             setTab('files');
                           }}
-                          className="text-xs font-semibold text-blue-400 hover:text-cyan-300 transition"
+                          className="text-xs font-semibold text-[#a98ae8] hover:text-[#cbb5f5] transition"
                         >
                           All files
                         </button>
@@ -1189,9 +1189,9 @@ export default function TeamConnectPage() {
                           {sharedFilesInThread.map((fm) => (
                             <div
                               key={fm.id}
-                              className="flex items-center gap-2.5 rounded-xl bg-[#0B1120] border border-slate-800 p-2.5"
+                              className="flex items-center gap-2.5 rounded-xl bg-[#101116] border border-[#25273a] p-2.5"
                             >
-                              <FileText className="w-4 h-4 text-blue-400 shrink-0" />
+                              <FileText className="w-4 h-4 text-[#a98ae8] shrink-0" />
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-xs font-medium text-slate-200">
                                   {fm.message.replace(/^\[FILE:|\]$/g, '')}
@@ -1211,8 +1211,8 @@ export default function TeamConnectPage() {
             </>
           ) : tab === 'files' ? (
             <div className="flex min-w-0 flex-1 flex-col">
-              <div className="border-b border-slate-800/90 px-5 py-3.5 text-sm font-bold text-white flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-400" />
+              <div className="border-b border-[#25273a] px-5 py-3.5 text-sm font-bold text-white flex items-center gap-2">
+                <FileText className="w-4 h-4 text-[#a98ae8]" />
                 <span>Shared files</span>
               </div>
               <div className="flex-1 grid place-items-center p-8 text-center">
@@ -1242,10 +1242,10 @@ export default function TeamConnectPage() {
       {/* ───────── MODAL: NEW MESSAGE ───────── */}
       {modal === 'new' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0D1628] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#25273a] bg-[#141520] shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#25273a] px-5 py-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <MessageSquarePlus className="w-4 h-4 text-blue-400" />
+                <MessageSquarePlus className="w-4 h-4 text-[#a98ae8]" />
                 <span>New message</span>
               </h3>
               <button
@@ -1263,7 +1263,7 @@ export default function TeamConnectPage() {
                   value={modalSearch}
                   onChange={(e) => setModalSearch(e.target.value)}
                   placeholder="Search team members..."
-                  className="w-full rounded-xl border border-slate-700 bg-[#0B1120] py-2 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-blue-500"
+                  className="w-full rounded-xl border border-[#25273a] bg-[#101116] py-2 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#a98ae8]"
                   autoFocus
                 />
               </div>
@@ -1303,10 +1303,10 @@ export default function TeamConnectPage() {
       {/* ───────── MODAL: CREATE GROUP ───────── */}
       {modal === 'group' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-700/80 bg-[#0D1628] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#25273a] bg-[#141520] shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#25273a] px-5 py-4">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Users className="w-4 h-4 text-blue-400" />
+                <Users className="w-4 h-4 text-[#a98ae8]" />
                 <span>Create group</span>
               </h3>
               <button
@@ -1333,7 +1333,7 @@ export default function TeamConnectPage() {
                   placeholder="e.g. Millwork Site Team"
                   required
                   minLength={2}
-                  className="w-full rounded-xl border border-slate-700 bg-[#0B1120] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-blue-500"
+                  className="w-full rounded-xl border border-[#25273a] bg-[#101116] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#a98ae8]"
                 />
               </div>
               <div>
@@ -1342,14 +1342,14 @@ export default function TeamConnectPage() {
                   value={groupDesc}
                   onChange={(e) => setGroupDesc(e.target.value)}
                   placeholder="Optional topic or purpose"
-                  className="w-full rounded-xl border border-slate-700 bg-[#0B1120] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-blue-500"
+                  className="w-full rounded-xl border border-[#25273a] bg-[#101116] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#a98ae8]"
                 />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Add members ({groupMembers.size} selected)
                 </label>
-                <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-800 bg-[#0B1120] divide-y divide-slate-800/60">
+                <div className="max-h-44 overflow-y-auto rounded-xl border border-[#25273a] bg-[#101116] divide-y divide-slate-800/60">
                   {allUsers.map((u) => {
                     const checked = groupMembers.has(u.id);
                     return (
@@ -1376,7 +1376,7 @@ export default function TeamConnectPage() {
                         <span
                           className={`w-4 h-4 rounded flex items-center justify-center border ${
                             checked
-                              ? 'bg-blue-600 border-blue-500 text-white'
+                              ? 'bg-[#a98ae8] border-[#a98ae8] text-white'
                               : 'border-slate-600'
                           }`}
                         >
@@ -1391,14 +1391,14 @@ export default function TeamConnectPage() {
                 <button
                   type="button"
                   onClick={() => setModal(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-semibold text-slate-300 hover:bg-white/[0.05]"
+                  className="px-4 py-2 rounded-xl border border-[#25273a] text-xs font-semibold text-slate-300 hover:bg-white/[0.05]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={!groupName.trim() || createGroupMutation.isPending}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white shadow-md shadow-blue-600/25"
+                  className="px-4 py-2 rounded-xl bg-[#a98ae8] hover:bg-[#9a78e0] disabled:opacity-50 text-xs font-semibold text-white shadow-md shadow-[#a98ae8]/20"
                 >
                   {createGroupMutation.isPending ? 'Creating...' : 'Create group'}
                 </button>
