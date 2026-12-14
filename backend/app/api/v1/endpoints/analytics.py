@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.dependencies.auth import require_role
+from app.api.v1.endpoints.hr_kpi import classify_kpi_score, get_or_default_kpi_settings
 from app.models.audit_event import AuditEvent
 from app.models.employee import AIDrawingInspection, DailyLog
 from app.models.operations import TimeLog, WorkOrder, WorkOrderBreakdown
@@ -501,7 +502,9 @@ def get_qc_insights(
 # PHASE 9.2: EMPLOYEE KPI ENGINE & ERROR TRACKING
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _compute_user_kpi(db: Session, user: User) -> Dict[str, Any]:
+def _compute_user_kpi(db: Session, user: User, cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if user.role in {UserRole.ADMIN, UserRole.HR, UserRole.CLIENT}:
+        raise HTTPException(status_code=403, detail="This role does not receive a personal KPI score.")
     uid = str(user.id)
 
     # 1. Attendance / Login Streak (consecutive calendar days with a DailyLog check-in)
@@ -625,14 +628,12 @@ def _compute_user_kpi(db: Session, user: User) -> Dict[str, Any]:
     ]
 
     # 5. Composite KPI Score (40% Quality, 40% Efficiency, 20% Attendance)
-    quality_score = max(0.0, 100.0 - error_rate)
+    quality_score = max(0.0, 100.0 - error_rate) if total_assigned > 0 else 0.0
     if avg_completion_time > 0 and avg_estimated_time > 0:
         efficiency_score = min(100.0, (avg_estimated_time / avg_completion_time) * 100.0)
-    elif tasks_completed > 0:
-        efficiency_score = 88.0
     else:
-        efficiency_score = 75.0
-    attendance_score = min(100.0, 50.0 + login_streak * 10.0) if login_streak > 0 else 50.0
+        efficiency_score = 0.0
+    attendance_score = min(100.0, 50.0 + login_streak * 10.0) if login_streak > 0 else 0.0
 
     kpi_score = round(
         (0.40 * quality_score) + (0.40 * efficiency_score) + (0.20 * attendance_score),
@@ -652,6 +653,7 @@ def _compute_user_kpi(db: Session, user: User) -> Dict[str, Any]:
         "tasks_completed": tasks_completed,
         "total_work_orders": total_assigned,
         "kpi_score": kpi_score,
+        **classify_kpi_score(kpi_score, cfg or get_or_default_kpi_settings(db, user.organization_id)),
         "failed_rules": failed_rules,
     }
 
@@ -665,6 +667,8 @@ def get_employee_kpi(
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Employee not found.")
+    if target.role in {UserRole.ADMIN, UserRole.HR, UserRole.CLIENT}:
+        raise HTTPException(status_code=404, detail="Employee KPI record not found.")
     if (
         current_user.organization_id
         and target.organization_id
@@ -685,22 +689,28 @@ def get_all_employees_kpi(
         UserRole.PRODUCT_ENGINEER,
         UserRole.TEAM_LEAD,
         UserRole.PROJECT_MANAGER,
+        UserRole.USER,
+        UserRole.FIELD,
+        UserRole.OPERATIONS_HEAD,
+        UserRole.FINANCE,
+        UserRole.SALES,
     )
     q = db.query(User).filter(User.role.in_(internal_roles), User.is_active.is_(True))
     if current_user.organization_id:
         q = q.filter(User.organization_id == current_user.organization_id)
     users = q.all()
 
-    rows = [_compute_user_kpi(db, u) for u in users]
+    cfg = get_or_default_kpi_settings(db, current_user.organization_id)
+    rows = [_compute_user_kpi(db, u, cfg=cfg) for u in users]
     rows.sort(key=lambda r: (r["kpi_score"], r["tasks_completed"]), reverse=True)
 
-    # Assign MVP badge to top performer & Needs Training badge if error_rate > 20%
+    # Highlight the score leader and surface high error rates separately from score classification.
     for idx, row in enumerate(rows):
         badges: List[str] = []
         if idx == 0 and (row["tasks_completed"] > 0 or row["kpi_score"] >= 75.0):
             badges.append("MVP")
         if row["error_rate"] > 20.0:
-            badges.append("Needs Training")
+            badges.append("High Error Rate")
         row["badges"] = badges
 
     return {"employees": rows, "total": len(rows)}

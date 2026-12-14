@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.v1.endpoints.hr_kpi import calculate_employee_kpi, compute_grade, get_or_default_kpi_settings
+from app.api.v1.endpoints.hr_kpi import KPI_SCORE_ROLES, calculate_employee_kpi, compute_grade, get_or_default_kpi_settings
 from app.core.database import get_db
 from app.dependencies.auth import require_role
 from app.models.hr_social import AttendanceLog, LeaveRequest
@@ -42,7 +42,7 @@ def _csv_response(buf: io.StringIO, filename: str) -> StreamingResponse:
 
 
 def _internal_users_query(db: Session, current_user: User):
-    q = db.query(User).filter(User.is_active == True, User.role != UserRole.CLIENT)  # noqa: E712
+    q = db.query(User).filter(User.is_active == True, User.role.in_(KPI_SCORE_ROLES))  # noqa: E712
     if current_user.organization_id:
         q = q.filter(User.organization_id == current_user.organization_id)
     return q.order_by(User.name.asc()).all()

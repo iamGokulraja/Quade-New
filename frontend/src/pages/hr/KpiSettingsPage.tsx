@@ -28,6 +28,10 @@ const DEFAULT_FORM: KpiSettingsUpdatePayload = {
   grade_a_min: 85,
   grade_b_min: 70,
   grade_c_min: 50,
+  performance_excellent_min: 90,
+  performance_good_min: 75,
+  performance_average_min: 60,
+  performance_at_risk_min: 40,
 };
 
 export function KpiSettingsPanel() {
@@ -59,6 +63,10 @@ export function KpiSettingsPanel() {
         grade_a_min: settings.grade_a_min,
         grade_b_min: settings.grade_b_min,
         grade_c_min: settings.grade_c_min,
+        performance_excellent_min: settings.performance_excellent_min,
+        performance_good_min: settings.performance_good_min,
+        performance_average_min: settings.performance_average_min,
+        performance_at_risk_min: settings.performance_at_risk_min,
       });
     }
   }, [settings]);
@@ -78,6 +86,11 @@ export function KpiSettingsPanel() {
     form.grade_a_min > form.grade_b_min &&
     form.grade_b_min > form.grade_c_min &&
     form.grade_c_min > 0;
+  const performanceThresholdsValid =
+    form.performance_excellent_min > form.performance_good_min &&
+    form.performance_good_min > form.performance_average_min &&
+    form.performance_average_min > form.performance_at_risk_min &&
+    form.performance_at_risk_min >= 0;
 
   const saveMutation = useMutation({
     mutationFn: () => hrKpiAPI.updateSettings(form),
@@ -112,6 +125,10 @@ export function KpiSettingsPanel() {
         grade_a_min: res.grade_a_min,
         grade_b_min: res.grade_b_min,
         grade_c_min: res.grade_c_min,
+        performance_excellent_min: res.performance_excellent_min,
+        performance_good_min: res.performance_good_min,
+        performance_average_min: res.performance_average_min,
+        performance_at_risk_min: res.performance_at_risk_min,
       });
       void queryClient.invalidateQueries({ queryKey: ['hr', 'kpi'] });
     },
@@ -164,7 +181,7 @@ export function KpiSettingsPanel() {
             </button>
             <button
               type="button"
-              disabled={!weightsValid || !gradesValid || saveMutation.isPending || isLoading}
+              disabled={!weightsValid || !gradesValid || !performanceThresholdsValid || saveMutation.isPending || isLoading}
               onClick={() => saveMutation.mutate()}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-white text-xs font-semibold disabled:opacity-50"
             >
@@ -339,6 +356,30 @@ export function KpiSettingsPanel() {
               Each submitted daily worklog earns <strong className="text-slate-300">+{form.worklog_points}</strong> pts toward Ownership, while each QC rejection or failed check deducts <strong className="text-rose-300">-{form.rework_penalty_points}</strong> pts (clamped between 0 and {form.ownership_weight}).
             </p>
           </div>
+        </div>
+
+        <div className="bg-[#141520] border border-[#25273a] rounded-xl p-5 space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white">5. Performance Classification</h3>
+            <p className="text-xs text-slate-400">Set minimum scores for consistent performance badges across KPI views.</p>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {([
+              ['performance_excellent_min', 'Excellent minimum'],
+              ['performance_good_min', 'Good minimum'],
+              ['performance_average_min', 'Average minimum'],
+              ['performance_at_risk_min', 'At Risk minimum'],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="text-[11px] text-slate-400">
+                {label}
+                <input type="number" min={0} max={100} value={form[key]}
+                  onChange={(e) => setForm({ ...form, [key]: Number(e.target.value) || 0 })}
+                  className="mt-1 w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-white font-mono" />
+              </label>
+            ))}
+          </div>
+          {!performanceThresholdsValid && <p className="text-xs text-rose-300">Thresholds must descend from Excellent to At Risk.</p>}
+          <p className="text-[11px] text-slate-500">Critical Risk applies below the At Risk minimum.</p>
         </div>
 
         {/* Section 4: Grade Thresholds */}

@@ -85,7 +85,7 @@ export default function EmployeeKpiTab() {
               ) : (
                 employees.map((emp) => {
                   const isMvp = emp.badges?.includes('MVP');
-                  const needsTraining = emp.badges?.includes('Needs Training');
+                  const highErrorRate = emp.badges?.includes('High Error Rate');
                   return (
                     <tr
                       key={emp.user_id}
@@ -103,13 +103,20 @@ export default function EmployeeKpiTab() {
                           <span className="font-mono font-bold text-slate-100 w-10">
                             {emp.kpi_score.toFixed(1)}
                           </span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${emp.classification_color === 'green' ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' : emp.classification_color === 'blue' ? 'bg-blue-500/10 text-blue-300 border-blue-500/30' : emp.classification_color === 'yellow' ? 'bg-yellow-500/10 text-yellow-300 border-yellow-500/30' : emp.classification_color === 'orange' ? 'bg-orange-500/10 text-orange-300 border-orange-500/30' : 'bg-rose-500/10 text-rose-300 border-rose-500/30'}`}>
+                            {emp.classification || 'Critical Risk'}
+                          </span>
                           <div className="w-24 h-1.5 rounded-full bg-[#101116] overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
-                                emp.kpi_score >= 85
-                                  ? 'bg-[#36c9c0]'
-                                  : emp.kpi_score >= 65
-                                  ? 'bg-[#a98ae8]'
+                                emp.classification_color === 'green'
+                                  ? 'bg-emerald-500'
+                                  : emp.classification_color === 'blue'
+                                  ? 'bg-blue-500'
+                                  : emp.classification_color === 'yellow'
+                                  ? 'bg-yellow-400'
+                                  : emp.classification_color === 'orange'
+                                  ? 'bg-orange-500'
                                   : 'bg-rose-500'
                               }`}
                               style={{ width: `${Math.min(100, emp.kpi_score)}%` }}
@@ -144,13 +151,10 @@ export default function EmployeeKpiTab() {
                               <Trophy className="w-3 h-3" /> 🏆 MVP
                             </span>
                           )}
-                          {needsTraining && (
+                          {highErrorRate && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                              <AlertTriangle className="w-3 h-3" /> ⚠️ Needs Training
+                              <AlertTriangle className="w-3 h-3" /> High Error Rate
                             </span>
-                          )}
-                          {!isMvp && !needsTraining && (
-                            <span className="text-[11px] text-slate-500">Good Standing</span>
                           )}
                         </div>
                       </td>

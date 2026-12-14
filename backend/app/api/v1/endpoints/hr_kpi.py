@@ -30,6 +30,7 @@ from app.dependencies.auth import _normalize_role, require_role
 from app.models.hr_social import AttendanceLog, DailyWorklog, KpiScore, KpiSettings
 from app.models.operations import InternalQCResult, TimeLog, WorkOrder, WorkOrderBreakdown
 from app.models.user import User, UserRole
+from app.models.project import Project
 
 router = APIRouter(prefix="/hr/kpi", tags=["HR 5-Component KPI Engine"])
 
@@ -51,7 +52,34 @@ DEFAULT_KPI_SETTINGS: Dict[str, Any] = {
     "grade_a_min": 85.0,
     "grade_b_min": 70.0,
     "grade_c_min": 50.0,
+    "performance_excellent_min": 90.0,
+    "performance_good_min": 75.0,
+    "performance_average_min": 60.0,
+    "performance_at_risk_min": 40.0,
 }
+
+KPI_SCORE_ROLES = tuple(role for role in UserRole if role not in {UserRole.ADMIN, UserRole.HR, UserRole.CLIENT})
+
+
+def classify_kpi_score(score: float, cfg: Dict[str, Any]) -> Dict[str, str]:
+    thresholds = (
+        ("Excellent", "green", float(cfg.get("performance_excellent_min", 90.0))),
+        ("Good", "blue", float(cfg.get("performance_good_min", 75.0))),
+        ("Average", "yellow", float(cfg.get("performance_average_min", 60.0))),
+        ("At Risk", "orange", float(cfg.get("performance_at_risk_min", 40.0))),
+    )
+    for label, color, threshold in thresholds:
+        if score >= threshold:
+            return {"classification": label, "classification_color": color}
+    return {"classification": "Critical Risk", "classification_color": "red"}
+
+
+def _eligible_for_kpi(user: User) -> bool:
+    return user.is_active and user.role in KPI_SCORE_ROLES
+
+
+def _month_before(month: int, year: int) -> tuple[int, int]:
+    return (12, year - 1) if month == 1 else (month - 1, year)
 
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -71,6 +99,10 @@ class KpiSettingsUpdatePayload(BaseModel):
     grade_a_min: float = Field(default=85.0, ge=1.0, le=100.0)
     grade_b_min: float = Field(default=70.0, ge=1.0, le=100.0)
     grade_c_min: float = Field(default=50.0, ge=1.0, le=100.0)
+    performance_excellent_min: float = Field(default=90.0, ge=1.0, le=100.0)
+    performance_good_min: float = Field(default=75.0, ge=1.0, le=100.0)
+    performance_average_min: float = Field(default=60.0, ge=1.0, le=100.0)
+    performance_at_risk_min: float = Field(default=40.0, ge=0.0, le=100.0)
 
 
 def _serialize_kpi_settings(row: Optional[KpiSettings], organization_id: Optional[str]) -> Dict[str, Any]:
@@ -100,6 +132,10 @@ def _serialize_kpi_settings(row: Optional[KpiSettings], organization_id: Optiona
         "grade_a_min": float(row.grade_a_min),
         "grade_b_min": float(row.grade_b_min),
         "grade_c_min": float(row.grade_c_min),
+        "performance_excellent_min": float(row.performance_excellent_min),
+        "performance_good_min": float(row.performance_good_min),
+        "performance_average_min": float(row.performance_average_min),
+        "performance_at_risk_min": float(row.performance_at_risk_min),
         "is_default": False,
         "updated_by": row.updated_by,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -189,6 +225,8 @@ def calculate_employee_kpi(
     cfg: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Calculate live 5-component KPI using org KpiSettings, or return frozen `KpiScore` if locked."""
+    if not _eligible_for_kpi(user):
+        raise HTTPException(status_code=403, detail="KPI scores are only available for internal employee, team lead, and QC roles.")
     settings_cfg = cfg or get_or_default_kpi_settings(db, user.organization_id)
     w_att = float(settings_cfg["attendance_weight"])
     w_ontime = float(settings_cfg["on_time_weight"])
@@ -231,6 +269,8 @@ def calculate_employee_kpi(
                 WorkOrder.engineer_id == user.id,
                 WorkOrder.assigned_to == user.id,
                 WorkOrder.assigned_2d_engineer_id == user.id,
+                WorkOrder.qc_id == user.id,
+                WorkOrder.assigned_qc_id == user.id,
             )
         )
         .all()
@@ -295,6 +335,12 @@ def calculate_employee_kpi(
         )
         .count()
     )
+    latest_worklog = (
+        db.query(DailyWorklog.updated_at)
+        .filter(DailyWorklog.user_id == user.id, DailyWorklog.date >= start_d, DailyWorklog.date <= end_d)
+        .order_by(DailyWorklog.updated_at.desc())
+        .first()
+    )
     time_logs = (
         db.query(TimeLog)
         .filter(
@@ -353,6 +399,18 @@ def calculate_employee_kpi(
         return round((score_val / weight_val) * 100.0, 1) if weight_val > 0 else 0.0
 
     cutoff_label = f"{cutoff_str} IST" + (f" (+{grace_mins}m grace)" if grace_mins > 0 else "")
+    source_updates = [
+        value for value in [
+            *(a.check_in_time for a in att_logs),
+            *(w.updated_at for w in month_wos),
+            *(r.updated_at for r in internal_qc_rows),
+            *(t.created_at for t in time_logs),
+            latest_worklog[0] if latest_worklog else None,
+        ] if value is not None
+    ]
+    last_updated = locked_row.created_at if locked_row and locked_row.created_at else (
+        max(source_updates, key=lambda value: value.replace(tzinfo=timezone.utc).timestamp()) if source_updates else None
+    )
 
     breakdown = [
         {
@@ -404,6 +462,7 @@ def calculate_employee_kpi(
         "user_role": role_val,
         "manager_name": user.manager.name if getattr(user, "manager", None) else None,
         "team_name": user.team.name if getattr(user, "team", None) else None,
+        "team_id": user.team_id,
         "month": month,
         "year": year,
         "is_locked": is_locked,
@@ -415,6 +474,8 @@ def calculate_employee_kpi(
         "ownership_score": ownership_score,
         "overall_score": overall_score,
         "grade": grade,
+        **classify_kpi_score(overall_score, settings_cfg),
+        "last_updated": last_updated.isoformat() if last_updated else None,
         "metrics": {
             "days_present": days_present,
             "expected_working_days": expected_days,
@@ -442,8 +503,10 @@ def get_my_kpi_score(
     today = datetime.now(IST).date()
     m = month or today.month
     y = year or today.year
-    result = calculate_employee_kpi(db, current_user, m, y)
     role = _normalize_role(current_user.role)
+    if role in {"admin", "hr", "client"} or not _eligible_for_kpi(current_user):
+        raise HTTPException(status_code=403, detail="This role does not receive a personal KPI score.")
+    result = calculate_employee_kpi(db, current_user, m, y)
     result["can_lock"] = role in {"admin", "hr"}
     result["can_view_team"] = role in {"admin", "hr", "project_manager", "pm", "team_lead", "product_engineer"}
     return result
@@ -453,6 +516,10 @@ def get_my_kpi_score(
 def get_team_kpi_scores(
     month: Optional[int] = Query(default=None, ge=1, le=12),
     year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    employee_id: Optional[str] = Query(default=None),
+    role_filter: Optional[str] = Query(default=None),
+    team_id: Optional[str] = Query(default=None),
+    project_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(
         require_role(["admin", "hr", "project_manager", "pm", "team_lead", "product_engineer"])
@@ -465,14 +532,83 @@ def get_team_kpi_scores(
     q = (
         db.query(User)
         .options(selectinload(User.manager), selectinload(User.team))
-        .filter(User.is_active == True, User.role != UserRole.CLIENT)  # noqa: E712
+        .filter(User.is_active == True, User.role.in_(KPI_SCORE_ROLES))  # noqa: E712
     )
     if current_user.organization_id:
         q = q.filter(User.organization_id == current_user.organization_id)
+    caller_role = _normalize_role(current_user.role)
+    if caller_role == "team_lead":
+        q = q.filter(or_(User.team_id == current_user.team_id, User.id == current_user.id))
+    if employee_id:
+        q = q.filter(User.id == employee_id)
+    if role_filter:
+        normalized_filter = role_filter.strip().lower().replace(" ", "_")
+        role_values = {
+            "team_lead": [UserRole.TEAM_LEAD],
+            "qc": [UserRole.QC_REVIEWER],
+            "employee": [r for r in KPI_SCORE_ROLES if r not in {UserRole.TEAM_LEAD, UserRole.QC_REVIEWER}],
+        }.get(normalized_filter)
+        if role_values is None:
+            raise HTTPException(status_code=400, detail="Role filter must be Employee, Team Lead, or QC.")
+        q = q.filter(User.role.in_(role_values))
+    if team_id:
+        q = q.filter(User.team_id == team_id)
+    if project_id:
+        allowed_projects = db.query(Project.id).filter(Project.id == project_id)
+        if current_user.organization_id:
+            allowed_projects = allowed_projects.filter(Project.organization_id == current_user.organization_id)
+        project_user_ids = db.query(WorkOrder.assigned_engineer_id).filter(WorkOrder.project_id.in_(allowed_projects)).union(
+            db.query(WorkOrder.engineer_id).filter(WorkOrder.project_id.in_(allowed_projects)),
+            db.query(WorkOrder.assigned_to).filter(WorkOrder.project_id.in_(allowed_projects)),
+            db.query(WorkOrder.assigned_2d_engineer_id).filter(WorkOrder.project_id.in_(allowed_projects)),
+            db.query(WorkOrder.qc_id).filter(WorkOrder.project_id.in_(allowed_projects)),
+            db.query(WorkOrder.assigned_qc_id).filter(WorkOrder.project_id.in_(allowed_projects)),
+        )
+        q = q.filter(User.id.in_(project_user_ids))
     users = q.order_by(User.name.asc()).all()
 
     cfg = get_or_default_kpi_settings(db, current_user.organization_id)
     items = [calculate_employee_kpi(db, u, m, y, cfg=cfg) for u in users]
+    prev_m, prev_y = _month_before(m, y)
+    user_ids = [u.id for u in users]
+    previous_rows = db.query(KpiScore).filter(
+        KpiScore.user_id.in_(user_ids), KpiScore.month == prev_m, KpiScore.year == prev_y
+    ).all() if user_ids else []
+    previous_by_user = {row.user_id: row for row in previous_rows}
+    project_query = db.query(
+        WorkOrder.project_id, Project.name, WorkOrder.assigned_engineer_id, WorkOrder.engineer_id,
+        WorkOrder.assigned_to, WorkOrder.assigned_2d_engineer_id, WorkOrder.qc_id, WorkOrder.assigned_qc_id
+    ).join(Project, Project.id == WorkOrder.project_id)
+    if user_ids:
+        project_query = project_query.filter(or_(
+            WorkOrder.assigned_engineer_id.in_(user_ids), WorkOrder.engineer_id.in_(user_ids),
+            WorkOrder.assigned_to.in_(user_ids), WorkOrder.assigned_2d_engineer_id.in_(user_ids),
+            WorkOrder.qc_id.in_(user_ids), WorkOrder.assigned_qc_id.in_(user_ids),
+        ))
+    else:
+        project_query = project_query.filter(False)
+    if current_user.organization_id:
+        project_query = project_query.filter(Project.organization_id == current_user.organization_id)
+    project_rows = project_query.all()
+    projects_by_user: Dict[str, set[str]] = {}
+    for row in project_rows:
+        for assigned_id in row[2:]:
+            if assigned_id:
+                projects_by_user.setdefault(assigned_id, set()).add(row[1])
+    for item in items:
+        item["project_name"] = ", ".join(sorted(projects_by_user.get(item["user_id"], set()))) or "—"
+        prev = previous_by_user.get(item["user_id"])
+        item["previous_month_score"] = round(float(prev.overall_score), 2) if prev else None
+        item["previous_month"] = prev_m
+        item["previous_year"] = prev_y
+        if prev is None or (float(prev.overall_score) == 0 and item["overall_score"] > 0):
+            item["trend"], item["trend_percent"] = "new", None
+        elif float(prev.overall_score) == 0:
+            item["trend"], item["trend_percent"] = "unchanged", 0.0
+        else:
+            change = round(((item["overall_score"] - float(prev.overall_score)) / float(prev.overall_score)) * 100.0, 1)
+            item["trend"] = "improved" if change > 0 else "declined" if change < 0 else "unchanged"
+            item["trend_percent"] = change
     items.sort(key=lambda x: x["overall_score"], reverse=True)
     avg_score = round(sum(i["overall_score"] for i in items) / len(items), 2) if items else 0.0
     locked_count = sum(1 for i in items if i["is_locked"])
@@ -498,9 +634,13 @@ def lock_monthly_kpi(
         target_user = db.get(User, payload.user_id)
         if not target_user:
             raise HTTPException(status_code=404, detail="User not found.")
+        if not _eligible_for_kpi(target_user):
+            raise HTTPException(status_code=400, detail="This role is excluded from KPI scoring and cannot be locked.")
+        if current_user.organization_id and target_user.organization_id != current_user.organization_id:
+            raise HTTPException(status_code=403, detail="Cross-tenant KPI locking is not allowed.")
         targets = [target_user]
     else:
-        q = db.query(User).filter(User.is_active == True, User.role != UserRole.CLIENT)  # noqa: E712
+        q = db.query(User).filter(User.is_active == True, User.role.in_(KPI_SCORE_ROLES))  # noqa: E712
         if current_user.organization_id:
             q = q.filter(User.organization_id == current_user.organization_id)
         targets = q.all()
@@ -599,6 +739,15 @@ def update_kpi_settings(
             detail="Grade thresholds must be strictly descending: A+ > A > B > C > 0.",
         )
 
+    if not (
+        payload.performance_excellent_min > payload.performance_good_min
+        > payload.performance_average_min > payload.performance_at_risk_min >= 0
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Performance thresholds must descend: Excellent > Good > Average > At Risk >= 0.",
+        )
+
     org_id = current_user.organization_id
     if org_id:
         row = db.query(KpiSettings).filter(KpiSettings.organization_id == org_id).first()
@@ -623,6 +772,10 @@ def update_kpi_settings(
     row.grade_a_min = payload.grade_a_min
     row.grade_b_min = payload.grade_b_min
     row.grade_c_min = payload.grade_c_min
+    row.performance_excellent_min = payload.performance_excellent_min
+    row.performance_good_min = payload.performance_good_min
+    row.performance_average_min = payload.performance_average_min
+    row.performance_at_risk_min = payload.performance_at_risk_min
     row.updated_by = current_user.id
 
     log_audit_event(

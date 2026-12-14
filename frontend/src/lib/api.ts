@@ -3671,6 +3671,8 @@ export interface EmployeeKpiDetail {
   tasks_completed: number;
   total_work_orders: number;
   kpi_score: number;
+  classification?: string;
+  classification_color?: 'green' | 'blue' | 'yellow' | 'orange' | 'red';
   badges?: string[];
   failed_rules: Array<{ rule_name: string; count: number }>;
 }
@@ -3790,6 +3792,16 @@ export interface KpiScoreDetail {
   user_role: string;
   manager_name?: string | null;
   team_name?: string | null;
+  team_id?: string | null;
+  project_name?: string | null;
+  previous_month_score?: number | null;
+  previous_month?: number;
+  previous_year?: number;
+  trend?: 'improved' | 'declined' | 'unchanged' | 'new';
+  trend_percent?: number | null;
+  classification?: 'Excellent' | 'Good' | 'Average' | 'At Risk' | 'Critical Risk';
+  classification_color?: 'green' | 'blue' | 'yellow' | 'orange' | 'red';
+  last_updated?: string | null;
   grade?: string;
   month: number;
   year: number;
@@ -4103,11 +4115,11 @@ export const hrKpiAPI = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiFetch<KpiScoreDetail>(`/hr/kpi/my-score${suffix}`);
   },
-  getTeamScores: (month?: number, year?: number) => {
-    const qs = new URLSearchParams();
-    if (month) qs.set('month', String(month));
-    if (year) qs.set('year', String(year));
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  getTeamScores: (month?: number, year?: number, filters?: { employee_id?: string; role_filter?: string; team_id?: string; project_id?: string }) => {
+    const params = new URLSearchParams();
+    if (month) params.set('month', String(month));
+    if (year) params.set('year', String(year));
+    Object.entries(filters || {}).forEach(([key, value]) => { if (value) params.set(key, value); });
     return apiFetch<{
       month: number;
       year: number;
@@ -4115,7 +4127,7 @@ export const hrKpiAPI = {
       total_employees: number;
       locked_count: number;
       items: KpiScoreDetail[];
-    }>(`/hr/kpi/team-scores${suffix}`);
+    }>(`/hr/kpi/team-scores?${params.toString()}`);
   },
   lock: (payload: { month: number; year: number; user_id?: string }) =>
     apiFetch<{
@@ -4156,6 +4168,10 @@ export interface KpiSettingsUpdatePayload {
   grade_a_min: number;
   grade_b_min: number;
   grade_c_min: number;
+  performance_excellent_min: number;
+  performance_good_min: number;
+  performance_average_min: number;
+  performance_at_risk_min: number;
 }
 
 export interface KpiSettingsRecord extends KpiSettingsUpdatePayload {

@@ -60,7 +60,26 @@ def test_phase16_kpi_settings_rbac_validation_and_dynamic_scoring():
             total_hours=8.0,
         )
         db.add(att)
+        db.add(KpiScore(
+            id=str(uuid.uuid4()), user_id=eng_u.id, month=3, year=2026,
+            attendance_score=8.0, on_time_score=5.0, task_score=0.0,
+            qc_score=0.0, ownership_score=7.0, overall_score=20.0,
+        ))
         db.commit()
+
+        # Non-scoring roles have no personal KPI, while HR/Admin see only eligible workers.
+        assert client.get("/api/v1/hr/kpi/my-score?month=4&year=2026", headers=hdr_adm).status_code == 403
+        assert client.get("/api/v1/hr/kpi/my-score?month=4&year=2026", headers=hdr_hr).status_code == 403
+        assert client.get("/api/v1/hr/kpi/my-score?month=4&year=2026", headers=hdr_cli).status_code == 403
+        r_monitor = client.get("/api/v1/hr/kpi/team-scores?month=4&year=2026", headers=hdr_hr)
+        assert r_monitor.status_code == 200
+        assert [item["user_id"] for item in r_monitor.json()["items"]] == [eng_u.id]
+        assert r_monitor.json()["items"][0]["previous_month_score"] == 20.0
+        assert r_monitor.json()["items"][0]["trend_percent"] is not None
+        assert r_monitor.json()["items"][0]["trend"] in {"improved", "declined", "unchanged"}
+        r_legacy = client.get("/api/v1/analytics/all-employees-kpi", headers=hdr_adm)
+        assert r_legacy.status_code == 200
+        assert all(row["user_id"] not in {adm_u.id, hr_u.id, cli_u.id} for row in r_legacy.json()["employees"])
 
         # 1. RBAC: HR & ADMIN allowed; ENGINEER & CLIENT blocked (403)
         assert client.get("/api/v1/hr/kpi/settings", headers=hdr_hr).status_code == 200

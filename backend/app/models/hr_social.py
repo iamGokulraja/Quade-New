@@ -181,6 +181,10 @@ class KpiSettings(Base):
     grade_a_min = Column(Float, nullable=False, default=85.0)
     grade_b_min = Column(Float, nullable=False, default=70.0)
     grade_c_min = Column(Float, nullable=False, default=50.0)
+    performance_excellent_min = Column(Float, nullable=False, default=90.0)
+    performance_good_min = Column(Float, nullable=False, default=75.0)
+    performance_average_min = Column(Float, nullable=False, default=60.0)
+    performance_at_risk_min = Column(Float, nullable=False, default=40.0)
     updated_by = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
 
