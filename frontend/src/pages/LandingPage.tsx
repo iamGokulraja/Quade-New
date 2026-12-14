@@ -27,7 +27,6 @@ export default function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const onLogin = () => navigate('/auth/login');
-  const onHrLogin = () => navigate('/auth/login?mode=hr');
 
   const features = [
     {
@@ -144,13 +143,6 @@ export default function LandingPage() {
           <div className="hidden lg:flex items-center gap-3">
             <button
               type="button"
-              onClick={onHrLogin}
-              className="px-4 py-2.5 rounded-xl border border-white/15 bg-white/[0.03] hover:bg-white/[0.08] text-xs font-medium text-slate-200 transition"
-            >
-              HR Portal
-            </button>
-            <button
-              type="button"
               onClick={onLogin}
               className="px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold shadow-lg shadow-blue-600/25 transition"
             >
@@ -182,13 +174,6 @@ export default function LandingPage() {
             <a onClick={() => setMenuOpen(false)} href="#workflow" className="block text-slate-300">
               Workflow
             </a>
-            <button
-              type="button"
-              onClick={onHrLogin}
-              className="w-full p-3 rounded-xl border border-white/15 bg-white/[0.04] font-semibold text-sm"
-            >
-              HR Portal Login
-            </button>
             <button
               type="button"
               onClick={onLogin}
@@ -607,14 +592,6 @@ export default function LandingPage() {
                 Login
                 <ArrowRight size={19} />
               </button>
-              <button
-                type="button"
-                onClick={onHrLogin}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 text-white font-semibold px-7 py-4 hover:bg-white/20 transition"
-              >
-                HR Portal Login
-                <ArrowRight size={17} />
-              </button>
             </div>
           </div>
         </div>
@@ -640,13 +617,6 @@ export default function LandingPage() {
             © {new Date().getFullYear()} QUADE CONNECT. All rights reserved.
           </p>
           <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={onHrLogin}
-              className="text-sm text-slate-400 hover:text-white transition"
-            >
-              HR Portal
-            </button>
             <button
               type="button"
               onClick={onLogin}
