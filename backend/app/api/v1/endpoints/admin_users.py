@@ -103,7 +103,7 @@ def _resolve_employee_role(raw_role: str) -> UserRole:
             status_code=400,
             detail=(
                 f"Invalid employee role '{raw_role}'. Allowed roles: "
-                "admin, product_engineer, team_lead, pm, engineer, qc, field."
+                "admin, hr, product_engineer, team_lead, pm, engineer, qc, field, sales, finance."
             ),
         )
     return mapped

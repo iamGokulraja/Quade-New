@@ -24,6 +24,7 @@ const ROLE_OPTIONS = [
   { value: 'field', label: 'Field Installer', badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
   { value: 'product_engineer', label: 'Product Engineer (Approver)', badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
   { value: 'team_lead', label: 'Team Lead (Approver)', badgeColor: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
+  { value: 'hr', label: 'HR', badgeColor: 'bg-pink-500/20 text-pink-300 border-pink-500/30' },
   { value: 'admin', label: 'Admin', badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
 ];
 
@@ -155,7 +156,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
             Internal Employees &amp; Team Roles
           </h1>
           <p className="text-xs text-[#8c8d9e] mt-1">
-            Add and manage PMs, Engineers, QC Reviewers, Field Installers, Product Engineers, and Team Leads.
+            Add and manage PMs, Engineers, QC Reviewers, Field Installers, Product Engineers, Team Leads, and HR staff.
           </p>
         </div>
 
