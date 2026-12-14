@@ -6,9 +6,13 @@
 
 @layer base {
   :root {
-    --color-primary: 99 102 241;
-    --color-secondary: 139 92 246;
-    --color-accent: 236 72 153;
+    --qc-bg: #070b14;
+    --qc-surface: #0b1220;
+    --qc-card: #101a2b;
+    --qc-border: rgba(255, 255, 255, 0.08);
+    --color-primary: 37 99 235;
+    --color-secondary: 59 130 246;
+    --color-accent: 34 211 238;
   }
 
   * {
@@ -20,7 +24,8 @@
   }
 
   body {
-    @apply bg-slate-950 text-white antialiased;
+    background-color: var(--qc-bg);
+    @apply text-white antialiased;
     font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
   }
 
@@ -45,26 +50,26 @@
     @apply bg-white/5 backdrop-blur-xl border border-white/10;
   }
   .glass-dark {
-    @apply bg-slate-900/80 backdrop-blur-xl border border-white/[0.06];
+    @apply bg-[#0b1220]/90 backdrop-blur-xl border border-white/[0.08];
   }
   .glass-card {
-    @apply bg-white/[0.03] backdrop-blur-2xl border border-white/[0.08] rounded-2xl;
+    @apply bg-[#0b1220]/80 backdrop-blur-2xl border border-white/[0.08] rounded-2xl;
   }
 
   /* Gradient text */
   .gradient-text {
-    @apply bg-gradient-to-r from-indigo-400 via-violet-400 to-purple-400 bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-400 bg-clip-text text-transparent;
   }
   .gradient-text-hero {
-    @apply bg-gradient-to-br from-white via-indigo-200 to-violet-300 bg-clip-text text-transparent;
+    @apply bg-gradient-to-br from-white via-blue-200 to-cyan-300 bg-clip-text text-transparent;
   }
 
   /* Buttons */
   .btn-primary {
-    @apply bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500
+    @apply bg-blue-600 hover:bg-blue-500
            text-white font-semibold px-6 py-3 rounded-xl transition-all duration-200
-           shadow-lg shadow-indigo-500/25 hover:shadow-indigo-500/40 hover:scale-[1.02]
-           active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100;
+           shadow-lg shadow-blue-600/25 hover:shadow-blue-500/40 hover:-translate-y-0.5
+           active:translate-y-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0;
   }
   .btn-secondary {
     @apply glass border border-white/20 hover:bg-white/10 text-white font-semibold
@@ -77,10 +82,10 @@
 
   /* Form inputs */
   .form-input {
-    @apply w-full bg-slate-900/60 border border-slate-700/60 rounded-xl px-4 py-3
+    @apply w-full bg-[#0b1220] border border-white/10 rounded-xl px-4 py-3
            text-white placeholder-slate-500 focus:outline-none focus:ring-2
-           focus:ring-indigo-500/50 focus:border-indigo-500/50 transition-all duration-200
-           hover:border-slate-600;
+           focus:ring-blue-500/40 focus:border-blue-500/60 transition-all duration-200
+           hover:border-white/20;
   }
   .form-label {
     @apply block text-sm font-medium text-slate-300 mb-1.5;
@@ -101,7 +106,7 @@
            cursor-pointer text-sm font-medium;
   }
   .sidebar-item.active {
-    @apply text-white bg-indigo-500/15 border border-indigo-500/20;
+    @apply text-white bg-blue-500/15 border border-blue-400/25;
   }
 
   /* Status badges */
@@ -169,8 +174,8 @@
   @apply bg-white/[0.02];
 }
 
-/* Phase 7: Visual Org-Chart Tree Connectors (matched to QUADE CONNECT dark purple theme) */
-.qc-tree { --line: rgba(169, 138, 232, 0.45); }
+/* Visual Org-Chart Tree Connectors (unified QUADE CONNECT blue/cyan theme) */
+.qc-tree { --line: rgba(59, 130, 246, 0.45); }
 .qc-tree ul { display: flex; justify-content: center; margin: 0; padding: 26px 0 0; position: relative; list-style: none; }
 .qc-tree > div > ul { padding-top: 24px; }
 .qc-tree li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 26px 10px 0; list-style: none; }

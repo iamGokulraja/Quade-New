@@ -30,7 +30,7 @@ const DEFAULT_FORM: KpiSettingsUpdatePayload = {
   grade_c_min: 50,
 };
 
-export default function KpiSettingsPage() {
+export function KpiSettingsPanel() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<KpiSettingsUpdatePayload>(DEFAULT_FORM);
   const [banner, setBanner] = useState<string | null>(null);
@@ -137,8 +137,7 @@ export default function KpiSettingsPage() {
   ];
 
   return (
-    <DashboardLayout title="KPI Settings & Scoring Rules">
-      <div className="max-w-5xl mx-auto space-y-5">
+    <div className="max-w-5xl mx-auto space-y-5">
         {/* Header Action Bar */}
         <div className="bg-[#141520] border border-[#25273a] rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -396,6 +395,13 @@ export default function KpiSettingsPage() {
           )}
         </div>
       </div>
+  );
+}
+
+export default function KpiSettingsPage() {
+  return (
+    <DashboardLayout title="KPI Settings & Scoring Rules">
+      <KpiSettingsPanel />
     </DashboardLayout>
   );
 }

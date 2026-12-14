@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.database import get_db
+from app.services.ai_gateway_service import process_chat
 from app.models.hr_social import (
     AssistantConversation,
     AssistantDocument,
@@ -265,39 +266,17 @@ async def _call_llm_if_configured(
     system_prompt: str,
     history: List[Dict[str, str]],
     question: str,
+    regenerate: bool = False,
 ) -> Optional[str]:
-    api_key = os.getenv("GROQ_API_KEY") or os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return None
-    is_groq = bool(os.getenv("GROQ_API_KEY"))
-    base_url = (
-        "https://api.groq.com/openai/v1/chat/completions"
-        if is_groq
-        else "https://api.openai.com/v1/chat/completions"
+    """Delegate to the unified AI Gateway (vLLM/Groq -> Neon AI -> OpenAI -> Ollama) with diversity sampling."""
+    answer, _provider, ok, _model = await process_chat(
+        question=question,
+        system_prompt=system_prompt,
+        history=history,
+        is_technical=False,
+        regenerate=regenerate,
     )
-    model = os.getenv("ASSISTANT_MODEL") or (
-        "llama-3.3-70b-versatile" if is_groq else "gpt-4o-mini"
-    )
-
-    messages = [{"role": "system", "content": system_prompt}]
-    messages.extend(history[-10:])
-    messages.append({"role": "user", "content": question})
-
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                base_url,
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 900},
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                text = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-                if text:
-                    return text
-    except Exception:
-        return None
-    return None
+    return answer if ok and answer else None
 
 
 def _grounded_fallback_answer(
@@ -406,6 +385,42 @@ def _grounded_fallback_answer(
         f"- **{w['code']}** — {w['scope']} (`{w['status']}`)"
         for w in ws.get("top_items", [])[:5]
     ]
+
+    # Intent-aware grounded answers when external LLM providers are unavailable
+    if any(k in q for k in ("overdue", "late", "delay", "deadline", "due")):
+        overdue_n = ps.get("overdue_count", 0)
+        if is_ta:
+            return (
+                f"**தாமதமான திட்டங்கள் ({ctx['today']}):** தற்போது **{overdue_n}** திட்டங்கள் காலக்கெடுவைத் தாண்டியுள்ளன.\n\n"
+                + ("\n".join(proj_lines) if proj_lines else "செயலில் உள்ள திட்டங்கள் இல்லை.")
+            )
+        return (
+            f"You currently have **{overdue_n}** overdue project(s) out of **{ps.get('total_visible', 0)}** visible projects.\n\n"
+            + ("**Recent Projects & Due Dates:**\n" + "\n".join(proj_lines) if proj_lines else "No active projects found.")
+        )
+
+    if any(k in q for k in ("morning plan", "worklog", "today", "plan", "next")):
+        plan_status = "Submitted" if wl.get("morning_plan_submitted") else "Not submitted yet"
+        plan_note = f"\n> {wl['morning_plan']}" if wl.get("morning_plan") else ""
+        if is_ta:
+            return (
+                f"**இன்றைய திட்டமிடல் ({ctx['today']}):**\n"
+                f"- Morning Plan: **{'சமர்ப்பிக்கப்பட்டது' if wl.get('morning_plan_submitted') else 'நிலுவையில் உள்ளது'}**{plan_note}\n"
+                f"- திறந்த Work Orders: **{ws.get('total_visible', 0)}** (QC நிலுவை: **{ws.get('pending_qc_count', 0)}**)"
+            )
+        return (
+            f"**Today's Focus ({ctx['today']}):**\n"
+            f"- Morning Plan status: **{plan_status}**{plan_note}\n"
+            f"- Active Work Orders: **{ws.get('total_visible', 0)}** ({ws.get('pending_qc_count', 0)} pending QC, {ws.get('rejected_count', 0)} needing rework)\n\n"
+            + ("**Top Work Orders:**\n" + "\n".join(wo_lines[:3]) if wo_lines else "No work orders assigned yet.")
+        )
+
+    if any(k in q for k in ("work order", "wo", "task", "open work", "assigned")):
+        return (
+            f"**Active Work Orders ({ws.get('total_visible', 0)} visible):**\n\n"
+            + ("\n".join(wo_lines) if wo_lines else "No work orders assigned yet.")
+            + f"\n\nPending QC: **{ws.get('pending_qc_count', 0)}** · Rework/Rejected: **{ws.get('rejected_count', 0)}**"
+        )
 
     if is_ta:
         return (
@@ -669,16 +684,26 @@ async def chat_with_assistant(
         f"[Document: {d.filename}]\n{d.extracted_text[:8000]}" for d in attached_docs
     )
     system_prompt = (
-        f"You are QUADE AI, the workplace copilot in QUADE CONNECT. "
+        f"You are QUADE AI, an intelligent, conversational workplace copilot inside QUADE CONNECT. "
         f"Signed-in user: {current_user.name} (verified role: {role}). "
-        f"Guidance: {ROLE_GUIDANCE.get(role, '')} "
-        f"Reply in {lang_label}. Format lists and headings cleanly in Markdown. "
-        f"Use only facts from the authorized live workspace context and attached documents below.\n\n"
+        f"Role guidance: {ROLE_GUIDANCE.get(role, '')} "
+        f"Reply in {lang_label}. Format lists and headings cleanly in Markdown.\n\n"
+        f"RESPONSE QUALITY RULES:\n"
+        f"- Answer the user's SPECIFIC question directly rather than dumping a generic dashboard summary.\n"
+        f"- Vary your wording, opening, and structure across turns; never repeat identical sentences or re-list facts already covered in the conversation unless asked.\n"
+        f"- Use conversation history to maintain context and follow-up continuity.\n"
+        f"- Ground all workspace facts strictly in the authorized live context and attached documents below. Never fabricate project numbers, deadlines, or staff records.\n"
+        f"- Strictly enforce role boundaries (clients may only see their own projects).\n\n"
         f"Live context: {ctx}\n\n"
         + (f"Attached documents:\n{doc_block}" if doc_block else "")
     )
 
-    answer = await _call_llm_if_configured(system_prompt, history, question)
+    answer = await _call_llm_if_configured(
+        system_prompt,
+        history,
+        question,
+        regenerate=bool(payload.regenerate_message_id),
+    )
     if not answer:
         answer = _grounded_fallback_answer(question, lang, ctx, attached_docs)
 

@@ -67,20 +67,12 @@ function getCollaborationNavForRole(rawRole?: string | null): NavItem[] {
     matchPaths: ['/dashboard/collaboration/spotlight'],
   });
   if (isInternal) {
-    items.push(
-      {
-        label: 'Team Connect',
-        to: '/dashboard/collaboration/team-connect',
-        icon: MessageSquare,
-        matchPaths: ['/dashboard/collaboration/team-connect'],
-      },
-      {
-        label: 'Learning Center',
-        to: '/dashboard/learning',
-        icon: BookOpen,
-        matchPaths: ['/dashboard/learning'],
-      }
-    );
+    items.push({
+      label: 'Team Connect',
+      to: '/dashboard/collaboration/team-connect',
+      icon: MessageSquare,
+      matchPaths: ['/dashboard/collaboration/team-connect'],
+    });
   }
   return items;
 }
@@ -130,7 +122,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'My Worklogs', to: '/dashboard/employee/worklogs', icon: ListChecks, matchPaths: ['/dashboard/employee/worklogs', '/dashboard/hr/worklogs'] },
       { label: 'My KPI', to: '/dashboard/employee/kpi', icon: Award, matchPaths: ['/dashboard/employee/kpi', '/dashboard/hr/kpi'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
-      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+      { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
     ];
   }
 
@@ -142,7 +134,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'My Worklogs', to: '/dashboard/employee/worklogs', icon: ListChecks, matchPaths: ['/dashboard/employee/worklogs'] },
       { label: 'My KPI', to: '/dashboard/employee/kpi', icon: Award, matchPaths: ['/dashboard/employee/kpi'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
-      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+      { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
     ];
   }
 
@@ -154,7 +146,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'QC Automation', to: '/dashboard/qc?tab=automation', icon: Cpu },
       { label: 'QC Reports', to: '/dashboard/qc?tab=history', icon: History },
       { label: 'Formula Settings', to: '/dashboard/qc/formula-settings', icon: SlidersHorizontal, matchPaths: ['/dashboard/qc/formula-settings'] },
-      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+      { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
       { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
       { label: 'Leave', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
@@ -168,8 +160,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'People & Onboarding', to: '/dashboard/hr/people', icon: Users, matchPaths: ['/dashboard/hr/people'] },
       { label: 'Org Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
       { label: 'Leave Approvals', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
-      { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
-      { label: 'KPI Settings', to: '/dashboard/hr/kpi-settings', icon: Cpu, matchPaths: ['/dashboard/hr/kpi-settings'] },
+      { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi', '/dashboard/hr/kpi-settings'] },
       { label: 'Reporting Hierarchy', to: '/dashboard/hr/hierarchy', icon: FolderKanban, matchPaths: ['/dashboard/hr/hierarchy'] },
       { label: 'HR Reports', to: '/dashboard/hr/reports', icon: BarChart3, matchPaths: ['/dashboard/hr/reports'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
@@ -183,10 +174,9 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
     { label: 'Projects', to: '/dashboard/admin?view=projects', icon: FolderKanban },
     { label: 'Work Orders', to: '/dashboard/admin?view=work-orders', icon: ListChecks },
     { label: 'Team Management', to: '/dashboard/admin?view=team', icon: Users },
-    { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
-    { label: 'KPI Settings', to: '/dashboard/hr/kpi-settings', icon: Cpu, matchPaths: ['/dashboard/hr/kpi-settings'] },
+    { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi', '/dashboard/hr/kpi-settings'] },
     { label: 'Reporting Hierarchy', to: '/dashboard/hr/hierarchy', icon: FolderKanban, matchPaths: ['/dashboard/hr/hierarchy'] },
-    { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+    { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
     { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
   ];
 }
@@ -199,9 +189,9 @@ const ROUTE_TITLES: Record<string, string> = {
   '/dashboard/qc': 'QC Review Center',
   '/dashboard/qc/formula-settings': 'QC Formula Settings',
   '/dashboard/employee': 'Employee Workspace',
-  '/dashboard/documents': 'Documents Center',
+  '/dashboard/documents': 'Documents & Learning Center',
   '/dashboard/hr/teams': 'Organization Teams',
-  '/dashboard/learning': 'Learning Center',
+  '/dashboard/learning': 'Documents & Learning Center',
   '/dashboard/client': 'Client Portal',
 };
 

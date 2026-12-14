@@ -304,7 +304,7 @@ export default function QuadeAiPetChatbot() {
           question: trimmed,
           project_id: activeProjectId,
           work_order_id: activeWorkOrderId,
-          history: messages.slice(-6).map((m) => ({
+          history: messages.slice(-12).map((m) => ({
             role: m.sender === 'user' ? 'user' : 'assistant',
             content: m.text,
           })),

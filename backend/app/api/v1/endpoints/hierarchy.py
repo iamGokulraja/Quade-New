@@ -181,9 +181,10 @@ def get_reporting_hierarchy(
         elif rk == "hr":
             hrs.append(_serialize_node(u, projects_by_user))
         elif rk in QC_ROLES:
-            qcs.append(_serialize_node(u, projects_by_user))
             if u.manager_id or u.team_id:
                 emps.append(u)
+            else:
+                qcs.append(_serialize_node(u, projects_by_user))
         elif rk in PM_ROLES:
             pms.append(u)
         elif rk in TL_ROLES:

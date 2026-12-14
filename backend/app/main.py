@@ -2,6 +2,7 @@ import os
 from datetime import date
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 import sentry_sdk
 from slowapi import _rate_limit_exceeded_handler
@@ -32,9 +33,14 @@ from app.models.rbac import Permission, Role, RolePermission, UserRoleAssignment
 from app.models.operations import Drawing, DrawingRevision, RateHistory, WorkOrder
 from app.api.v1.router import api_router
 
-# Initialize database tables and global multi-tenant ORM filters
+# Initialize global multi-tenant ORM filters
 register_tenant_listeners()
-Base.metadata.create_all(bind=engine)
+
+# On Vercel serverless with external PostgreSQL (Neon), skip import-time DDL & seed queries
+# to avoid 20-30s cold-start latency across regions; schema & seed already exist in Neon.
+_SKIP_STARTUP_DDL = bool(os.getenv("VERCEL")) and bool(os.getenv("DATABASE_URL"))
+if not _SKIP_STARTUP_DDL:
+    Base.metadata.create_all(bind=engine)
 
 def _ensure_phase9_columns() -> None:
     """Idempotently add Phase 9 columns (e.g., users.error_count) on existing databases."""
@@ -49,7 +55,8 @@ def _ensure_phase9_columns() -> None:
     except Exception:
         pass
 
-_ensure_phase9_columns()
+if not _SKIP_STARTUP_DDL:
+    _ensure_phase9_columns()
 
 def seed_initial_data():
     db = SessionLocal()
@@ -161,7 +168,8 @@ def _seed_phase1_demo_data(db, admin: User) -> None:
 
     db.commit()
 
-seed_initial_data()
+if not _SKIP_STARTUP_DDL:
+    seed_initial_data()
 
 if settings.SENTRY_DSN:
     sentry_sdk.init(
@@ -179,6 +187,7 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.middleware("http")

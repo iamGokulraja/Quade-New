@@ -7,6 +7,7 @@ import {
   X,
   RefreshCw,
   Shield,
+  Trash2,
 } from 'lucide-react';
 import {
   adminUsersAPI,
@@ -53,7 +54,8 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
   const [role, setRole] = useState<string>('engineer');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [deletingEmp, setDeletingEmp] = useState<AdminEmployeeRecord | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -110,20 +112,19 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
     }
   };
 
-  const handleToggleStatus = async (emp: AdminEmployeeRecord) => {
-    setTogglingId(emp.id);
+  const handleDeleteEmployee = async (emp: AdminEmployeeRecord) => {
+    setDeletingBusy(true);
     setError(null);
     try {
-      const updated = await adminUsersAPI.updateStatus(emp.id, !emp.is_active);
-      setEmployees((prev) => prev.map((row) => (row.id === updated.id ? updated : row)));
-      showToast(
-        `${updated.name} (${updated.email}) is now ${updated.is_active ? 'Active' : 'Inactive'}.`
-      );
+      await adminUsersAPI.deleteUser(emp.id);
+      setEmployees((prev) => prev.filter((row) => row.id !== emp.id));
+      setDeletingEmp(null);
+      showToast(`Permanently deleted ${emp.name} (${emp.email}).`);
       onEmployeeChange?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update employee status.');
+      setError(err instanceof Error ? err.message : 'Could not delete employee.');
     } finally {
-      setTogglingId(null);
+      setDeletingBusy(false);
     }
   };
 
@@ -257,19 +258,11 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
                       <td className="py-3.5 px-4 text-right">
                         <button
                           type="button"
-                          disabled={togglingId === emp.id}
-                          onClick={() => void handleToggleStatus(emp)}
-                          className={`px-3 py-1 rounded-[6px] text-[11px] font-bold transition ${
-                            emp.is_active
-                              ? 'bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30'
-                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
-                          }`}
+                          onClick={() => setDeletingEmp(emp)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[6px] text-[11px] font-bold transition bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30"
                         >
-                          {togglingId === emp.id
-                            ? 'Updating...'
-                            : emp.is_active
-                              ? 'Deactivate'
-                              : 'Activate'}
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
                         </button>
                       </td>
                     </tr>
@@ -280,6 +273,53 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
           </table>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {deletingEmp && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0b1220] border border-rose-500/30 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#101a2b] border-b border-white/10 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-rose-300">
+                <Trash2 className="w-4 h-4" />
+                <h3 className="text-sm font-bold text-white">Delete User Account</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingEmp(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Are you sure you want to <strong className="text-rose-300">permanently delete</strong>{' '}
+                <strong className="text-white">{deletingEmp.name}</strong> ({deletingEmp.email})?
+                This action cannot be undone.
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeletingEmp(null)}
+                  disabled={deletingBusy}
+                  className="px-4 py-2 rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-slate-200 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingBusy}
+                  onClick={() => void handleDeleteEmployee(deletingEmp)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white shadow-lg shadow-rose-600/25 disabled:opacity-50 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deletingBusy ? 'Deleting...' : 'Delete Permanently'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Employee Modal */}
       {isModalOpen && (

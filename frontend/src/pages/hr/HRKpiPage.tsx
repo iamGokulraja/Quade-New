@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Lock, ShieldCheck, Users } from 'lucide-react';
+import { Award, Lock, ShieldCheck, SlidersHorizontal, Users } from 'lucide-react';
 import {
   PolarAngleAxis,
   PolarGrid,
@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { hrKpiAPI, KpiScoreDetail, tokenManager } from '../../lib/api';
+import { KpiSettingsPanel } from './KpiSettingsPage';
 
 const MONTH_NAMES = [
   'January',
@@ -38,10 +39,14 @@ export default function HRKpiPage() {
   const queryClient = useQueryClient();
   const now = new Date();
 
-  const isHrRole = (tokenManager.getUserRole() || '').toLowerCase() === 'hr';
+  const userRole = (tokenManager.getUserRole() || '').toLowerCase();
+  const isHrRole = userRole === 'hr';
+  const isAdminRole = userRole === 'admin';
+  const hideMyKpi = isHrRole || isAdminRole;
+  const canManageSettings = isHrRole || isAdminRole || userRole === 'operations_head';
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
-  const [activeTab, setActiveTab] = useState<'my' | 'team'>(isHrRole ? 'team' : 'my');
+  const [activeTab, setActiveTab] = useState<'my' | 'team' | 'settings'>(hideMyKpi ? 'team' : 'my');
   const [teamFilter, setTeamFilter] = useState<string>('ALL');
   const [selectedTeamMember, setSelectedTeamMember] = useState<KpiScoreDetail | null>(null);
   const [lockNotice, setLockNotice] = useState<string | null>(null);
@@ -49,12 +54,12 @@ export default function HRKpiPage() {
   const { data: myKpi, isLoading: loadingMy } = useQuery({
     queryKey: ['hr', 'kpi', 'my', month, year],
     queryFn: () => hrKpiAPI.getMyScore(month, year),
-    enabled: !isHrRole,
+    enabled: !hideMyKpi,
     staleTime: 20_000,
   });
 
-  const canLock = isHrRole || Boolean(myKpi?.can_lock);
-  const canViewTeam = isHrRole || Boolean(myKpi?.can_view_team);
+  const canLock = isHrRole || isAdminRole || Boolean(myKpi?.can_lock);
+  const canViewTeam = isHrRole || isAdminRole || Boolean(myKpi?.can_view_team);
 
   const { data: teamKpi, isLoading: loadingTeam } = useQuery({
     queryKey: ['hr', 'kpi', 'team', month, year],
@@ -156,46 +161,65 @@ export default function HRKpiPage() {
               ))}
             </select>
 
-            {canViewTeam && (
+            {(canViewTeam || canManageSettings) && (
               <div className="flex items-center gap-1.5 ml-2">
-                {!isHrRole && (
+                {!hideMyKpi && (
                   <button
                     type="button"
                     onClick={() => {
                       setActiveTab('my');
                       setSelectedTeamMember(null);
                     }}
-                    className={`px-3 py-1.5 rounded-md text-xs font-semibold ${
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold transition ${
                       activeTab === 'my'
-                        ? 'bg-[#a98ae8] text-white'
-                        : 'bg-[#101116] text-slate-400 border border-[#25273a]'
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
+                        : 'bg-[#070b14] text-slate-400 border border-white/10 hover:text-white'
                     }`}
                   >
                     My KPI
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('team')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold ${
-                    activeTab === 'team'
-                      ? 'bg-[#a98ae8] text-white'
-                      : 'bg-[#101116] text-slate-400 border border-[#25273a]'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  Team Scores ({teamKpi?.total_employees ?? 0})
-                </button>
+                {canViewTeam && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('team')}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
+                      activeTab === 'team'
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
+                        : 'bg-[#070b14] text-slate-400 border border-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    Team Scores ({teamKpi?.total_employees ?? 0})
+                  </button>
+                )}
+                {canManageSettings && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('settings');
+                      setSelectedTeamMember(null);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
+                      activeTab === 'settings'
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/25'
+                        : 'bg-[#070b14] text-slate-400 border border-white/10 hover:text-white'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    KPI Settings
+                  </button>
+                )}
               </div>
             )}
           </div>
 
-          {canLock && (
+          {canLock && activeTab !== 'settings' && (
             <button
               type="button"
               disabled={lockMutation.isPending}
               onClick={() => lockMutation.mutate(selectedTeamMember?.user_id)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-white text-xs font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 shadow-sm shadow-blue-600/25 transition"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>
@@ -215,6 +239,10 @@ export default function HRKpiPage() {
           </div>
         )}
 
+        {activeTab === 'settings' && canManageSettings ? (
+          <KpiSettingsPanel />
+        ) : (
+        <>
         {/* Top Row: Overall KPI Hero Score */}
         {loadingMy && !activeKpi ? (
           <div className="bg-[#141520] border border-[#25273a] rounded-lg p-8 text-center text-xs text-slate-500">
@@ -449,6 +477,8 @@ export default function HRKpiPage() {
               </table>
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
     </DashboardLayout>

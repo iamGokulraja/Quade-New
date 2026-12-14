@@ -94,13 +94,7 @@ const HR_NAV_SECTIONS: HRNavSection[] = [
         label: 'KPI Monitoring',
         to: '/dashboard/hr/kpi',
         icon: Award,
-        matchPaths: ['/dashboard/hr/kpi'],
-      },
-      {
-        label: 'KPI Settings',
-        to: '/dashboard/hr/kpi-settings',
-        icon: SlidersHorizontal,
-        matchPaths: ['/dashboard/hr/kpi-settings'],
+        matchPaths: ['/dashboard/hr/kpi', '/dashboard/hr/kpi-settings'],
       },
       {
         label: 'Reporting Hierarchy',
@@ -120,10 +114,10 @@ const HR_NAV_SECTIONS: HRNavSection[] = [
     title: 'COMPANY FEED',
     items: [
       {
-        label: 'Documents',
+        label: 'Documents & Learning',
         to: '/dashboard/documents',
         icon: FileText,
-        matchPaths: ['/dashboard/documents'],
+        matchPaths: ['/dashboard/documents', '/dashboard/learning'],
       },
       {
         label: 'My Moments',
@@ -142,12 +136,6 @@ const HR_NAV_SECTIONS: HRNavSection[] = [
         to: '/dashboard/collaboration/team-connect',
         icon: MessageSquare,
         matchPaths: ['/dashboard/collaboration/team-connect'],
-      },
-      {
-        label: 'Learning Center',
-        to: '/dashboard/learning',
-        icon: BookOpen,
-        matchPaths: ['/dashboard/learning'],
       },
     ],
   },

@@ -75,74 +75,91 @@ async function tryRefreshSession(): Promise<boolean> {
   return refreshInFlight
 }
 
+const inFlightGets = new Map<string, Promise<unknown>>()
+
 export async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const isAuthEndpoint =
-    endpoint.startsWith('/auth/login') ||
-    endpoint.startsWith('/auth/register') ||
-    endpoint.startsWith('/auth/verify-otp') ||
-    endpoint.startsWith('/auth/resend-otp') ||
-    endpoint.startsWith('/auth/send-otp') ||
-    endpoint.startsWith('/auth/refresh') ||
-    endpoint.startsWith('/auth/google')
+  const method = (options.method || 'GET').toUpperCase()
+  const isDedupableGet = method === 'GET' && !options.signal
+  const dedupKey = isDedupableGet ? `${tokenManager.get() || ''}:${endpoint}` : ''
 
-  const doFetch = async (): Promise<Response> => {
-    const token = tokenManager.get()
-    const headers: HeadersInit = {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    }
-    try {
-      return await fetch(`${API_BASE}${endpoint}`, { ...options, headers })
-    } catch {
-      throw new Error(
-        'Unable to reach backend API (http://127.0.0.1:8000). Ensure the backend server is running.'
-      )
-    }
+  if (isDedupableGet && inFlightGets.has(dedupKey)) {
+    return inFlightGets.get(dedupKey) as Promise<T>
   }
 
-  let res = await doFetch()
-  if (res.status === 401 && !isAuthEndpoint && (await tryRefreshSession())) {
-    res = await doFetch()
-  }
+  const run = async (): Promise<T> => {
+    const isAuthEndpoint =
+      endpoint.startsWith('/auth/login') ||
+      endpoint.startsWith('/auth/register') ||
+      endpoint.startsWith('/auth/verify-otp') ||
+      endpoint.startsWith('/auth/resend-otp') ||
+      endpoint.startsWith('/auth/send-otp') ||
+      endpoint.startsWith('/auth/refresh') ||
+      endpoint.startsWith('/auth/google')
 
-  if (!res.ok) {
-    if (
-      res.status === 401 &&
-      !endpoint.startsWith('/auth/login') &&
-      !endpoint.startsWith('/auth/register') &&
-      !endpoint.startsWith('/auth/verify-otp') &&
-      !endpoint.startsWith('/auth/resend-otp') &&
-      !endpoint.startsWith('/auth/google')
-    ) {
-      tokenManager.clearAll()
-    }
-
-    const rawText = await res.text().catch(() => '')
-    let detailMessage = ''
-    if (rawText) {
+    const doFetch = async (): Promise<Response> => {
+      const token = tokenManager.get()
+      const headers: HeadersInit = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...options.headers,
+      }
       try {
-        const parsed = JSON.parse(rawText) as { detail?: unknown; message?: string }
-        detailMessage = formatApiErrorDetail(parsed.detail) || parsed.message || ''
+        return await fetch(`${API_BASE}${endpoint}`, { ...options, headers })
       } catch {
-        // Non-JSON error body
+        throw new Error(
+          'Unable to reach backend API. Please check your connection and try again.'
+        )
       }
     }
 
-    if (!detailMessage && res.status >= 500) {
-      throw new Error(
-        'Backend API server is offline (http://127.0.0.1:8000). Start the backend server and retry.'
-      )
+    let res = await doFetch()
+    if (res.status === 401 && !isAuthEndpoint && (await tryRefreshSession())) {
+      res = await doFetch()
     }
 
-    throw new Error(detailMessage || `Request failed (HTTP ${res.status})`)
+    if (!res.ok) {
+      if (
+        res.status === 401 &&
+        !endpoint.startsWith('/auth/login') &&
+        !endpoint.startsWith('/auth/register') &&
+        !endpoint.startsWith('/auth/verify-otp') &&
+        !endpoint.startsWith('/auth/resend-otp') &&
+        !endpoint.startsWith('/auth/google')
+      ) {
+        tokenManager.clearAll()
+      }
+
+      const rawText = await res.text().catch(() => '')
+      let detailMessage = ''
+      if (rawText) {
+        try {
+          const parsed = JSON.parse(rawText) as { detail?: unknown; message?: string }
+          detailMessage = formatApiErrorDetail(parsed.detail) || parsed.message || ''
+        } catch {
+          // Non-JSON error body
+        }
+      }
+
+      if (!detailMessage && res.status >= 500) {
+        throw new Error(`Server error (${res.status}). Please retry in a moment.`)
+      }
+
+      throw new Error(detailMessage || `Request failed (HTTP ${res.status})`)
+    }
+
+    if (res.status === 204) return undefined as T
+    return res.json()
   }
 
-  if (res.status === 204) return undefined as T
-  return res.json()
+  const promise = run()
+  if (isDedupableGet) {
+    inFlightGets.set(dedupKey, promise)
+    promise.finally(() => inFlightGets.delete(dedupKey))
+  }
+  return promise
 }
 
 // ─── Auth ────────────────────────────────────────────────────────────────────

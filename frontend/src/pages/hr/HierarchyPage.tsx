@@ -1,9 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRightLeft,
   Briefcase,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Crown,
   Filter,
   FolderKanban,
@@ -22,24 +27,31 @@ import DashboardLayout from '../../layouts/DashboardLayout';
 import { hierarchyAPI, HierarchyTeamNode, HierarchyUserNode } from '../../lib/api';
 
 const ROLE_TONE: Record<string, string> = {
-  admin: 'from-[#a98ae8] to-violet-600',
+  admin: 'from-blue-500 to-indigo-600',
   hr: 'from-amber-500 to-orange-600',
   qc: 'from-emerald-500 to-teal-600',
   qc_reviewer: 'from-emerald-500 to-teal-600',
-  project_manager: 'from-indigo-500 to-[#a98ae8]',
-  product_engineer: 'from-indigo-500 to-[#a98ae8]',
-  team_lead: 'from-[#36c9c0] to-cyan-600',
+  project_manager: 'from-blue-600 to-cyan-500',
+  product_engineer: 'from-blue-600 to-cyan-500',
+  team_lead: 'from-cyan-500 to-teal-500',
   engineer: 'from-slate-500 to-slate-700',
 };
 
-function Dot({ user, size = 28 }: { user: { name: string; role_key?: string; avatar_url?: string | null }; size?: number }) {
+const Dot = React.memo(function Dot({
+  user,
+  size = 28,
+}: {
+  user: { name: string; role_key?: string; avatar_url?: string | null };
+  size?: number;
+}) {
   if (user.avatar_url) {
     return (
       <img
         src={user.avatar_url}
         alt={user.name}
+        loading="lazy"
         style={{ width: size, height: size }}
-        className="rounded-full object-cover border border-[#25273a] shrink-0"
+        className="rounded-full object-cover border border-white/15 shrink-0"
       />
     );
   }
@@ -52,7 +64,7 @@ function Dot({ user, size = 28 }: { user: { name: string; role_key?: string; ava
       {(user.name || 'U').charAt(0).toUpperCase()}
     </span>
   );
-}
+});
 
 type DragState =
   | { kind: 'emp'; id: string; fromManagerId?: string | null; fromTeamId?: string | null }
@@ -76,12 +88,27 @@ export default function HierarchyPage() {
   const [newTeamLeadId, setNewTeamLeadId] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set());
 
   const { data, isLoading } = useQuery({
     queryKey: ['hierarchy'],
     queryFn: () => hierarchyAPI.getTree(),
-    staleTime: 15_000,
+    staleTime: 60_000,
   });
+
+  const toggleNode = useCallback((nodeKey: string) => {
+    setCollapsedNodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeKey)) next.delete(nodeKey);
+      else next.add(nodeKey);
+      return next;
+    });
+  }, []);
+
+  const isCollapsed = useCallback(
+    (nodeKey: string) => !query.trim() && collapsedNodes.has(nodeKey),
+    [collapsedNodes, query]
+  );
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['hierarchy'] });
 
@@ -447,14 +474,41 @@ export default function HierarchyPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setNewTeamOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-white text-xs font-semibold"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Team</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCollapsedNodes(new Set())}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b1220] hover:bg-white/[0.06] border border-white/10 text-slate-300 text-xs font-medium transition"
+              title="Expand all branches"
+            >
+              <ChevronsUpDown className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Expand All</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const keys = new Set<string>();
+                pms.forEach((pm) => {
+                  keys.add(`pm:${pm.id}`);
+                  (pm.team_leads ?? []).forEach((tl) => keys.add(`tl:${tl.id}`));
+                });
+                setCollapsedNodes(keys);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0b1220] hover:bg-white/[0.06] border border-white/10 text-slate-300 text-xs font-medium transition"
+              title="Collapse all branches"
+            >
+              <ChevronsDownUp className="w-3.5 h-3.5 text-blue-400" />
+              <span>Collapse All</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewTeamOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm shadow-blue-600/25 transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Team</span>
+            </button>
+          </div>
         </div>
 
         {/* Info Banner */}
@@ -536,29 +590,50 @@ export default function HierarchyPage() {
               </div>
             )}
 
-            {/* VISUAL ORG-CHART TREE (qc-tree CSS — exact match to screenshot, dark purple theme) */}
-            <div className="qc-tree overflow-x-auto rounded-2xl border border-[#25273a] bg-[#101116] pb-10">
+            {/* VISUAL ORG-CHART TREE (Expandable/Collapsible Hierarchical Tree) */}
+            <div className="qc-tree overflow-x-auto rounded-2xl border border-white/10 bg-[#070b14] pb-10">
               <div className="mx-auto w-max min-w-full px-6">
                 <ul>
                   <li>
                     {/* Root Node: Admin */}
-                    <div className="w-60 rounded-2xl border border-[#25273a] bg-[#141520] p-3.5 text-left shadow-xl">
-                      <div className="flex items-center gap-3">
-                        <Dot user={admins[0] || { name: 'Admin', role_key: 'admin' }} size={38} />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-white">
-                            {admins[0]?.name || 'Admin'}
-                          </p>
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#a98ae8]">
-                            {admins.length > 1 ? `Admin · +${admins.length - 1} more` : 'Admin'}
-                          </p>
+                    <div className="w-64 rounded-2xl border border-blue-500/40 bg-gradient-to-br from-[#131f33] to-[#0b1220] p-3.5 text-left shadow-xl">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Dot user={admins[0] || { name: 'Admin', role_key: 'admin' }} size={38} />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-white">
+                              {admins[0]?.name || 'Admin'}
+                            </p>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                              {admins.length > 1 ? `Admin · +${admins.length - 1} more` : 'Admin'}
+                            </p>
+                          </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleNode('root:admin')}
+                          className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-300 transition shrink-0"
+                          title={isCollapsed('root:admin') ? 'Expand organization' : 'Collapse organization'}
+                        >
+                          {isCollapsed('root:admin') ? (
+                            <ChevronRight className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                        </button>
                       </div>
                       <p className="mt-2 text-[11px] text-slate-400">Top of the organisation</p>
                     </div>
 
                     {/* Level 1 Branches: HR, Quality Control, and Project Managers */}
-                    <ul>
+                    <AnimatePresence initial={false}>
+                    {!isCollapsed('root:admin') && (
+                    <motion.ul
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.18 }}
+                    >
                       {hrs.length > 0 && (
                         <li>
                           <div className="w-56 rounded-2xl border border-[#25273a] bg-[#141520] p-3.5 text-left shadow-lg">
@@ -620,18 +695,34 @@ export default function HierarchyPage() {
                               }
                               onDragLeave={() => setOverKey((k) => (k === `pm:${pm.id}` ? '' : k))}
                               onDrop={pmDroppable ? handleDrop({ type: 'pm', id: pm.id }) : undefined}
-                              className={`w-60 rounded-2xl border-2 bg-[#141520] p-3.5 text-left shadow-lg transition ${
+                              className={`w-64 rounded-2xl border-2 bg-gradient-to-br from-[#131f33] to-[#0b1220] p-3.5 text-left shadow-lg transition ${
                                 dimmed(pm.name, 'PM') ? 'opacity-30' : ''
-                              } ${pmOver ? 'border-[#a98ae8] ring-2 ring-[#a98ae8]/40' : 'border-violet-500'}`}
+                              } ${pmOver ? 'border-cyan-400 ring-2 ring-cyan-400/30' : 'border-blue-500/60'}`}
                             >
-                              <div className="flex items-center gap-3">
-                                <Dot user={pm} size={36} />
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-bold text-white">{pm.name}</p>
-                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#a98ae8]">
-                                    {pm.role}
-                                  </p>
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <Dot user={pm} size={36} />
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-bold text-white">{pm.name}</p>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-400">
+                                      {pm.role}
+                                    </p>
+                                  </div>
                                 </div>
+                                {(tls.length > 0 || directEmps.length > 0) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleNode(`pm:${pm.id}`)}
+                                    className="p-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-300 transition shrink-0"
+                                    title={isCollapsed(`pm:${pm.id}`) ? 'Expand branch' : 'Collapse branch'}
+                                  >
+                                    {isCollapsed(`pm:${pm.id}`) ? (
+                                      <ChevronRight className="w-4 h-4" />
+                                    ) : (
+                                      <ChevronDown className="w-4 h-4" />
+                                    )}
+                                  </button>
+                                )}
                               </div>
                               <p className="mt-2 text-[11px] text-slate-400">
                                 {tls.length} Team Lead{tls.length === 1 ? '' : 's'} · {pm.active_projects.length} active project{pm.active_projects.length === 1 ? '' : 's'}
@@ -658,11 +749,18 @@ export default function HierarchyPage() {
                             </div>
 
                             {/* Level 2: Team Leads & Direct Reports under this PM */}
-                            {(tls.length > 0 || directEmps.length > 0) && (
-                              <ul>
+                            <AnimatePresence initial={false}>
+                            {(tls.length > 0 || directEmps.length > 0) && !isCollapsed(`pm:${pm.id}`) && (
+                              <motion.ul
+                                initial={{ opacity: 0, y: -6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -6 }}
+                                transition={{ duration: 0.18 }}
+                              >
                                 {tls.map((tl) => {
                                   const tlTeams = tl.teams ?? [];
                                   const tlDirectEmps = tl.direct_employees ?? [];
+                                  const tlCollapsed = isCollapsed(`tl:${tl.id}`);
                                   return (
                                     <li key={tl.id}>
                                       <div
@@ -676,21 +774,42 @@ export default function HierarchyPage() {
                                         }
                                         onDragLeave={() => setOverKey('')}
                                         onDrop={canDropOn('tl') ? handleDrop({ type: 'tl', id: tl.id }) : undefined}
-                                        className={`w-60 rounded-xl ${
-                                          overKey === `tl:${tl.id}` ? 'ring-2 ring-[#36c9c0]/60' : ''
+                                        className={`w-64 rounded-xl flex items-center gap-1 ${
+                                          overKey === `tl:${tl.id}` ? 'ring-2 ring-cyan-400/60' : ''
                                         }`}
                                       >
-                                        {renderChip(tl, 'tl', 'Team Lead')}
+                                        <div className="flex-1 min-w-0">
+                                          {renderChip(tl, 'tl', `Team Lead · ${tlTeams.length} team${tlTeams.length === 1 ? '' : 's'}`)}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleNode(`tl:${tl.id}`)}
+                                          className="p-1.5 rounded-lg bg-[#0b1220] border border-white/10 hover:bg-white/[0.1] text-slate-300 transition shrink-0"
+                                          title={tlCollapsed ? 'Expand teams & members' : 'Collapse teams & members'}
+                                        >
+                                          {tlCollapsed ? (
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                          ) : (
+                                            <ChevronDown className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
                                       </div>
 
                                       {/* Level 3: Teams & Employees under this Team Lead */}
-                                      <ul>
+                                      <AnimatePresence initial={false}>
+                                      {!tlCollapsed && (
+                                      <motion.ul
+                                        initial={{ opacity: 0, y: -4 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -4 }}
+                                        transition={{ duration: 0.15 }}
+                                      >
                                         {tlTeams.map((t) => (
                                           <li key={t.id}>{renderTeamBox(t)}</li>
                                         ))}
                                         {tlDirectEmps.length > 0 && (
                                           <li>
-                                            <div className="w-60 rounded-2xl border-2 border-cyan-500/60 bg-[#101116] p-3 space-y-1.5 text-left">
+                                            <div className="w-60 rounded-2xl border-2 border-cyan-500/60 bg-[#0b1220] p-3 space-y-1.5 text-left">
                                               <p className="text-[11px] font-semibold text-cyan-300">
                                                 Direct Reports ({tlDirectEmps.length})
                                               </p>
@@ -700,19 +819,21 @@ export default function HierarchyPage() {
                                         )}
                                         {tlTeams.length === 0 && tlDirectEmps.length === 0 && (
                                           <li>
-                                            <div className="w-60 rounded-2xl border border-dashed border-[#25273a] px-3 py-4 text-center text-[11px] text-slate-500">
+                                            <div className="w-60 rounded-2xl border border-dashed border-white/15 px-3 py-4 text-center text-[11px] text-slate-500">
                                               No team yet. Click &ldquo;New Team&rdquo; or drag an employee onto {tl.name}.
                                             </div>
                                           </li>
                                         )}
-                                      </ul>
+                                      </motion.ul>
+                                      )}
+                                      </AnimatePresence>
                                     </li>
                                   );
                                 })}
 
                                 {directEmps.length > 0 && (
                                   <li>
-                                    <div className="w-60 rounded-2xl border-2 border-dashed border-[#25273a] bg-[#101116] p-3 space-y-1.5 text-left">
+                                    <div className="w-60 rounded-2xl border-2 border-dashed border-white/15 bg-[#0b1220] p-3 space-y-1.5 text-left">
                                       <p className="text-[11px] font-semibold text-slate-300">
                                         Direct Reports ({directEmps.length})
                                       </p>
@@ -720,12 +841,15 @@ export default function HierarchyPage() {
                                     </div>
                                   </li>
                                 )}
-                              </ul>
+                              </motion.ul>
                             )}
+                            </AnimatePresence>
                           </li>
                         );
                       })}
-                    </ul>
+                    </motion.ul>
+                    )}
+                    </AnimatePresence>
                   </li>
                 </ul>
 

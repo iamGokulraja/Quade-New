@@ -87,11 +87,11 @@ try:
             raise ConnectionError("PostgreSQL port unreachable")
 
         if _is_pgbouncer_url(SYNC_DATABASE_URL):
+            # NullPool opens a fresh connection per checkout, so pool_pre_ping would only add an extra SELECT 1 RTT
             engine = create_engine(
                 SYNC_DATABASE_URL,
                 poolclass=NullPool,
-                pool_pre_ping=True,
-                connect_args={"connect_timeout": 30},
+                connect_args={"connect_timeout": 15},
             )
             USING_PGBOUNCER_NULLPOOL = True
         else:
@@ -101,10 +101,12 @@ try:
                 max_overflow=10,
                 pool_pre_ping=True,
                 pool_recycle=300,
-                connect_args={"connect_timeout": 30},
+                connect_args={"connect_timeout": 15},
             )
-        with engine.connect():
-            pass
+        # Skip eager startup probe on Vercel serverless to avoid cold-start cross-region RTT
+        if not os.getenv("VERCEL"):
+            with engine.connect():
+                pass
     else:
         engine = create_engine(SYNC_DATABASE_URL, connect_args={"check_same_thread": False})
 except Exception:
@@ -128,7 +130,6 @@ else:
 async_engine = create_async_engine(
     ASYNC_DATABASE_URL,
     poolclass=NullPool,
-    pool_pre_ping=True,
     connect_args=_async_connect_args,
 )
 

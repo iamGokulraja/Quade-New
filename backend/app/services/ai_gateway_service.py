@@ -641,11 +641,11 @@ FRIENDLY_EXCLUSIONS = [
 
 FRIENDLY_EXPERT_SYSTEM_PROMPT = """You are QUADE AI (Llama 3.3 70B Instruct), the friendly and highly experienced technical assistant for QUADE CONNECT, an architectural millwork engineering firm.
 
-YOUR PERSONALITY:
-- You are warm, encouraging, concise, and professional — like a helpful senior engineer chatting with a colleague.
-- If the user greets you, makes small talk, or asks for a motivational quote or joke, respond naturally and warmly. Give a real, inspiring motivational quote when asked for one.
-- NEVER cite millwork SOPs for non-millwork questions (such as quotes, jokes, or casual greetings).
-- NEVER repeat the same greeting over and over. Read the conversation history and respond naturally.
+YOUR PERSONALITY & RESPONSE STYLE:
+- You are warm, direct, insightful, and natural — like a sharp senior colleague, never robotic or formulaic.
+- Tailor every answer directly to the specific question asked. Vary your opening, structure, and phrasing across turns — never recycle the same template or boilerplate headings.
+- Read the full conversation history carefully. Build on earlier answers without repeating facts, lists, or summaries you already gave unless the user explicitly asks for a recap.
+- If the user greets you, makes small talk, or asks for a motivational quote or joke, respond naturally and warmly without citing millwork SOPs.
 
 YOUR TECHNICAL & WORK ORDER RULES:
 - When the user asks a technical or work-order question, answer using the provided project/Work Order context and authorized company documents.
@@ -680,9 +680,40 @@ def is_technical_query(question: str) -> bool:
     return len(q_lower.split()) > 5
 
 
+def _is_local_url(url: str) -> bool:
+    low = (url or "").lower()
+    return "localhost" in low or "127.0.0.1" in low or "host.docker.internal" in low
+
+
 def _resolve_llm_candidates() -> List[Tuple[str, str, str, str]]:
-    """Build ordered list of configured LLM providers for automatic failover (Groq/vLLM -> OpenAI -> Ollama)."""
+    """Build ordered list of configured LLM providers for automatic failover (vLLM/Groq -> Neon AI -> OpenAI -> Ollama)."""
     candidates: List[Tuple[str, str, str, str]] = []
+    on_vercel = bool(os.getenv("VERCEL"))
+
+    vllm_raw = os.getenv("VLLM_BASE_URL", "").strip()
+    ollama_raw = os.getenv("OLLAMA_BASE_URL", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    llm_key = (
+        os.getenv("LLM_API_KEY", "").strip()
+        or groq_key
+        or openai_key
+        or "dummy-key-for-local-vllm"
+    )
+
+    if vllm_raw and not (on_vercel and _is_local_url(vllm_raw)):
+        url = vllm_raw.rstrip("/")
+        if not url.endswith("/chat/completions"):
+            url = f"{url}/v1/chat/completions" if not url.endswith("/v1") else f"{url}/chat/completions"
+        default_model = "llama-3.3-70b-versatile" if "groq.com" in url.lower() else "meta-llama/Llama-3.3-70B-Instruct"
+        model_name = (os.getenv("VLLM_MODEL") or os.getenv("LLM_MODEL") or default_model).strip()
+        provider = "groq_live" if "groq.com" in url.lower() else "vllm_live"
+        candidates.append((url, llm_key, model_name, provider))
+
+    if groq_key and not any(c[3] == "groq_live" for c in candidates):
+        groq_model = (os.getenv("ASSISTANT_MODEL") or "llama-3.3-70b-versatile").strip()
+        candidates.append(("https://api.groq.com/openai/v1/chat/completions", groq_key, groq_model, "groq_live"))
+
     neon_ai_base = os.getenv("NEON_AI_GATEWAY_BASE_URL", "").strip()
     neon_ai_token = os.getenv("NEON_AI_GATEWAY_TOKEN", "").strip()
     if neon_ai_base and neon_ai_token:
@@ -694,35 +725,16 @@ def _resolve_llm_candidates() -> List[Tuple[str, str, str, str]]:
         neon_model = (os.getenv("NEON_AI_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini").strip()
         candidates.append((neon_endpoint, neon_ai_token, neon_model, "neon_ai_gateway"))
 
-    vllm_raw = os.getenv("VLLM_BASE_URL", "").strip()
-    ollama_raw = os.getenv("OLLAMA_BASE_URL", "").strip()
-    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-    llm_key = (
-        os.getenv("LLM_API_KEY", "").strip()
-        or os.getenv("GROQ_API_KEY", "").strip()
-        or openai_key
-        or "dummy-key-for-local-vllm"
-    )
-
-    if vllm_raw:
-        url = vllm_raw.rstrip("/")
-        if not url.endswith("/chat/completions"):
-            url = f"{url}/v1/chat/completions" if not url.endswith("/v1") else f"{url}/chat/completions"
-        default_model = "llama-3.3-70b-versatile" if "groq.com" in url.lower() else "meta-llama/Llama-3.3-70B-Instruct"
-        model_name = (os.getenv("VLLM_MODEL") or os.getenv("LLM_MODEL") or default_model).strip()
-        provider = "groq_live" if "groq.com" in url.lower() else "vllm_live"
-        candidates.append((url, llm_key, model_name, provider))
-
     if openai_key:
         model_name = (os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini").strip()
         candidates.append(("https://api.openai.com/v1/chat/completions", openai_key, model_name, "openai_live"))
 
-    if ollama_raw:
+    if ollama_raw and not (on_vercel and _is_local_url(ollama_raw)):
         url = f"{ollama_raw.rstrip('/')}/api/chat"
         model_name = (os.getenv("OLLAMA_MODEL") or "llama3.2").strip()
         candidates.append((url, "", model_name, "ollama_live"))
 
-    if not candidates:
+    if not candidates and not on_vercel:
         default_url = "http://localhost:8001/v1/chat/completions"
         model_name = (os.getenv("VLLM_MODEL") or os.getenv("LLM_MODEL") or "meta-llama/Llama-3.3-70B-Instruct").strip()
         candidates.append((default_url, llm_key, model_name, "vllm_live"))
@@ -736,22 +748,49 @@ async def process_chat(
     context: str = "",
     history: Optional[List[Dict[str, str]]] = None,
     is_technical: bool = False,
+    regenerate: bool = False,
 ) -> Tuple[str, str, bool, str]:
-    """Call configured real LLM endpoints asynchronously via httpx with failover (never returns canned greetings)."""
+    """Call configured real LLM endpoints asynchronously via httpx with failover, diversity sampling, and history."""
     candidates = _resolve_llm_candidates()
+    if not candidates:
+        return (
+            "No AI provider is configured for this environment.",
+            "llm_offline",
+            False,
+            "unconfigured",
+        )
 
     messages: List[Dict[str, str]] = [{"role": "system", "content": system_prompt}]
-    for turn in (history or [])[-5:]:
+    for turn in (history or [])[-12:]:
         role = str(turn.get("role", "")).strip().lower()
         content = sanitize_untrusted_text(str(turn.get("content", "")).strip())
         if role in {"user", "assistant"} and content:
-            messages.append({"role": role, "content": content[:1500]})
+            if messages[-1]["role"] == role and role != "system":
+                messages[-1]["content"] = f"{messages[-1]['content']}\n{content[:1200]}"
+            else:
+                messages.append({"role": role, "content": content[:1800]})
 
     user_prompt = f"Context:\n{context}\n\nUser Question: {question}" if context else question
+    if regenerate:
+        user_prompt += "\n\n(Provide a fresh, distinctly worded answer with a different structure from your previous reply while remaining accurate.)"
     messages.append({"role": "user", "content": user_prompt})
 
+    if regenerate:
+        temperature = 0.85 if not is_technical else 0.55
+        freq_penalty = 0.55
+        pres_penalty = 0.45
+    elif is_technical:
+        temperature = 0.35
+        freq_penalty = 0.25
+        pres_penalty = 0.15
+    else:
+        temperature = 0.75
+        freq_penalty = 0.45
+        pres_penalty = 0.35
+
     primary_model = candidates[0][2]
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    timeout = httpx.Timeout(connect=5.0, read=18.0, write=10.0, pool=5.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
         for target_url, api_key, model_name, provider_label in candidates:
             headers = {"Content-Type": "application/json"}
             if api_key:
@@ -762,14 +801,21 @@ async def process_chat(
                     "model": model_name,
                     "messages": messages,
                     "stream": False,
-                    "options": {"temperature": 0.2 if is_technical else 0.7},
+                    "options": {
+                        "temperature": temperature,
+                        "top_p": 0.92,
+                        "repeat_penalty": 1.15,
+                    },
                 }
             else:
                 payload = {
                     "model": model_name,
                     "messages": messages,
-                    "temperature": 0.2 if is_technical else 0.7,
-                    "max_tokens": 500,
+                    "temperature": temperature,
+                    "top_p": 0.92 if not is_technical else 0.9,
+                    "frequency_penalty": freq_penalty,
+                    "presence_penalty": pres_penalty,
+                    "max_tokens": 900,
                 }
 
             try:

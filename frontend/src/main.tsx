@@ -25,6 +25,9 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5,
+      gcTime: 1000 * 60 * 15,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
       retry: 1,
     },
   },
@@ -34,8 +37,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Sentry.ErrorBoundary
       fallback={
-        <div className="min-h-screen bg-[#101116] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-[#141520] border border-slate-800 rounded-lg p-6 text-center space-y-3">
+        <div className="min-h-screen bg-[#070b14] text-slate-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-[#0b1220] border border-white/10 rounded-xl p-6 text-center space-y-3">
             <h1 className="text-base font-semibold text-white">Unexpected Application Error</h1>
             <p className="text-xs text-slate-400">
               This error has been automatically reported to QUADE CONNECT Engineering via Sentry.
@@ -43,7 +46,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-md bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white"
+              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition"
             >
               Reload Workspace
             </button>
