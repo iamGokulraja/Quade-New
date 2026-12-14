@@ -181,7 +181,7 @@ def get_reporting_hierarchy(
         elif rk == "hr":
             hrs.append(_serialize_node(u, projects_by_user))
         elif rk in QC_ROLES:
-            if u.manager_id or u.team_id:
+            if u.team_id:
                 emps.append(u)
             else:
                 qcs.append(_serialize_node(u, projects_by_user))
@@ -528,7 +528,12 @@ def _detect_circular_dependency(db: Session, user_id: str, new_manager_id: str) 
 
 
 def _validate_role_hierarchy(target: User, new_manager: User) -> None:
-    """Ensure the new manager holds a strictly higher reporting tier (e.g., TL -> PM, Employee -> TL)."""
+    """Ensure the new manager holds a strictly higher reporting tier (or is a QC Lead for a QC Engineer)."""
+    target_rk = _normalize_role(target.role)
+    mgr_rk = _normalize_role(new_manager.role)
+    # Allow QC Engineers to report to a designated QC Lead within Quality Control
+    if target_rk in QC_ROLES and mgr_rk in QC_ROLES:
+        return
     target_tier = _role_tier(target.role)
     manager_tier = _role_tier(new_manager.role)
     if manager_tier <= target_tier:

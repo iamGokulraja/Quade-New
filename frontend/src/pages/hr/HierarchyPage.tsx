@@ -298,7 +298,7 @@ export default function HierarchyPage() {
     </div>
   );
 
-  const renderTeamBox = (team: HierarchyTeamNode) => {
+  const renderTeamBox = (team: HierarchyTeamNode, leadNode?: HierarchyUserNode | null) => {
     const droppable = canDropOn('team');
     const isOver = overKey === `team:${team.id}` && droppable;
     return (
@@ -314,30 +314,40 @@ export default function HierarchyPage() {
         }
         onDragLeave={() => setOverKey((k) => (k === `team:${team.id}` ? '' : k))}
         onDrop={droppable ? handleDrop({ type: 'team', id: team.id, leadId: team.team_lead_id }) : undefined}
-        className={`w-60 rounded-2xl border-2 border-dashed bg-[#101116] p-3 text-left transition ${
+        className={`w-64 rounded-2xl border-2 border-dashed bg-[#0b1220] p-3.5 text-left shadow-lg transition ${
           isOver
-            ? 'border-[#a98ae8] bg-[#a98ae8]/10'
+            ? 'border-cyan-400 bg-cyan-500/10'
             : droppable
             ? 'border-cyan-400/70'
             : 'border-cyan-500/50'
         }`}
       >
-        <div className="flex items-start justify-between gap-2">
+        {/* Team Box Header */}
+        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
           <div className="min-w-0">
-            <p className="truncate text-xs font-bold text-slate-100">{team.name}</p>
-            <p className="truncate text-[10px] text-slate-400">
-              Lead: {team.team_lead_name || 'none'}
+            <p className="truncate text-xs font-bold uppercase tracking-wider text-cyan-300">{team.name}</p>
+            <p className="truncate text-[10px] text-slate-400 mt-0.5">
+              {team.employees.length} Engineer{team.employees.length === 1 ? '' : 's'}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setPlan({ kind: 'lead', team, toLeadId: team.team_lead_id || '' })}
             title="Change Team Lead"
-            className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-[#25273a] hover:text-white"
+            className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
           >
             <UserRoundCog className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        {/* Team Lead inside the Team Box */}
+        {leadNode && (
+          <div className="mt-2.5">
+            <p className="text-[9px] font-bold uppercase tracking-widest text-blue-400 mb-1">Team Lead</p>
+            {renderChip(leadNode, 'tl', 'Team Lead')}
+            <div className="mx-auto my-1.5 h-4 w-0.5 bg-cyan-500/40 rounded-full" />
+          </div>
+        )}
 
         {team.active_projects.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
@@ -345,25 +355,27 @@ export default function HierarchyPage() {
               <Link
                 key={p.id}
                 to={`/projects/${p.id}/workspace`}
-                className="inline-flex max-w-full items-center gap-1 truncate rounded-md bg-[#a98ae8]/15 border border-[#a98ae8]/30 px-1.5 py-0.5 text-[10px] text-[#36c9c0] hover:bg-[#a98ae8]/25"
+                className="inline-flex max-w-full items-center gap-1 truncate rounded-md bg-blue-500/15 border border-blue-400/30 px-1.5 py-0.5 text-[10px] text-cyan-300 hover:bg-blue-500/25"
               >
                 <FolderKanban className="w-2.5 h-2.5 shrink-0" />
                 <span className="truncate">{p.name}</span>
               </Link>
             ))}
             {team.active_projects.length > 2 && (
-              <span className="rounded-md bg-[#25273a] px-1.5 py-0.5 text-[10px] text-slate-300">
+              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
                 +{team.active_projects.length - 2} more
               </span>
             )}
           </div>
         )}
 
-        <div className="mt-3 space-y-1.5">
-          {team.employees.map((emp) => renderChip(emp, 'emp', emp.role))}
+        {/* Engineers under the Team Lead inside the Team Box */}
+        <div className="mt-2 space-y-1.5">
+          <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Engineers</p>
+          {team.employees.map((emp) => renderChip(emp, 'emp', 'Engineer'))}
           {team.employees.length === 0 && (
-            <p className="rounded-xl border border-[#25273a] px-3 py-3.5 text-center text-[11px] text-slate-500">
-              No employees yet. Drag one here.
+            <p className="rounded-xl border border-white/10 px-3 py-3 text-center text-[11px] text-slate-500">
+              No engineers yet. Drag one here.
             </p>
           )}
         </div>
@@ -655,26 +667,96 @@ export default function HierarchyPage() {
                         </li>
                       )}
 
-                      {qcs.length > 0 && (
-                        <li>
-                          <div className="w-56 rounded-2xl border border-[#25273a] bg-[#141520] p-3.5 text-left shadow-lg">
-                            <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
-                              <Crown className="w-3.5 h-3.5" /> Quality Control · {qcs.length}
-                            </p>
-                            <div className="mt-2.5 space-y-1.5">
-                              {qcs.map((p) => (
-                                <div
-                                  key={p.id}
-                                  className={`flex items-center gap-2 text-xs text-slate-200 ${dimmed(p.name, 'HR_QC') ? 'opacity-30' : ''}`}
-                                >
-                                  <Dot user={p} size={24} />
-                                  <span className="truncate">{p.name}</span>
+                      {qcs.length > 0 && (() => {
+                        // Identify QC Lead (the QC member who manages other QC members, or first QC member)
+                        const qcIds = new Set(qcs.map((u) => u.id));
+                        const qcManagerIds = new Set(
+                          qcs.map((u) => u.manager_id).filter((id): id is string => Boolean(id && qcIds.has(id)))
+                        );
+                        const qcLead =
+                          qcs.find((u) => qcManagerIds.has(u.id)) ||
+                          qcs.find((u) => !u.manager_id) ||
+                          qcs[0];
+                        const qcEngineers = qcs.filter((u) => u.id !== qcLead?.id);
+
+                        return (
+                          <li>
+                            <div className="w-64 rounded-2xl border-2 border-dashed border-emerald-500/50 bg-[#0b1220] p-3.5 text-left shadow-lg">
+                              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                                <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                                  <Crown className="w-3.5 h-3.5" /> Quality Control · {qcs.length}
+                                </p>
+                              </div>
+
+                              {/* QC Lead at top inside QC Box */}
+                              {qcLead && (
+                                <div className="mt-2.5">
+                                  <p className="text-[9px] font-bold uppercase tracking-widest text-emerald-400 mb-1">
+                                    QC Lead
+                                  </p>
+                                  <div
+                                    className={`flex items-center gap-2.5 rounded-xl border border-emerald-500/50 bg-[#101a2b] px-2.5 py-2 ${
+                                      dimmed(qcLead.name, 'HR_QC') ? 'opacity-30' : ''
+                                    }`}
+                                  >
+                                    <Dot user={qcLead} size={28} />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="truncate text-xs font-semibold text-white">{qcLead.name}</p>
+                                      <p className="text-[10px] text-emerald-300">QC Lead</p>
+                                    </div>
+                                  </div>
                                 </div>
-                              ))}
+                              )}
+
+                              {/* Vertical connector + QC Engineers below */}
+                              {qcEngineers.length > 0 && (
+                                <>
+                                  <div className="mx-auto my-1.5 h-4 w-0.5 bg-emerald-500/40 rounded-full" />
+                                  <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-1">
+                                    QC Engineers ({qcEngineers.length})
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {qcEngineers.map((eng) => (
+                                      <div
+                                        key={eng.id}
+                                        className={`flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-[#070b14] px-2.5 py-1.5 ${
+                                          dimmed(eng.name, 'HR_QC') ? 'opacity-30' : ''
+                                        }`}
+                                      >
+                                        <div className="flex items-center gap-2 min-w-0">
+                                          <Dot user={eng} size={24} />
+                                          <div className="min-w-0">
+                                            <p className="truncate text-xs font-medium text-slate-100">{eng.name}</p>
+                                            <p className="text-[10px] text-slate-400">QC Engineer</p>
+                                          </div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          title={`Promote ${eng.name} as QC Lead`}
+                                          onClick={() => {
+                                            if (!qcLead) return;
+                                            moveMutation.mutate({
+                                              user_id: eng.id,
+                                              new_manager_id: null,
+                                            });
+                                            moveMutation.mutate({
+                                              user_id: qcLead.id,
+                                              new_manager_id: eng.id,
+                                            });
+                                          }}
+                                          className="rounded px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 hover:bg-emerald-500/15 border border-emerald-500/25 shrink-0"
+                                        >
+                                          Make Lead
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
                             </div>
-                          </div>
-                        </li>
-                      )}
+                          </li>
+                        );
+                      })()}
 
                       {pms.map((pm) => {
                         const tls = pm.team_leads ?? [];
@@ -748,7 +830,7 @@ export default function HierarchyPage() {
                               )}
                             </div>
 
-                            {/* Level 2: Team Leads & Direct Reports under this PM */}
+                            {/* Level 2: Team Boxes (with Team Lead inside -> Engineers below) under this PM */}
                             <AnimatePresence initial={false}>
                             {(tls.length > 0 || directEmps.length > 0) && !isCollapsed(`pm:${pm.id}`) && (
                               <motion.ul
@@ -760,7 +842,32 @@ export default function HierarchyPage() {
                                 {tls.map((tl) => {
                                   const tlTeams = tl.teams ?? [];
                                   const tlDirectEmps = tl.direct_employees ?? [];
-                                  const tlCollapsed = isCollapsed(`tl:${tl.id}`);
+                                  // If this Team Lead leads named team(s), render each Team Box with the Team Lead inside at top and Engineers below
+                                  if (tlTeams.length > 0) {
+                                    return (
+                                      <React.Fragment key={tl.id}>
+                                        {tlTeams.map((t, idx) => (
+                                          <li key={t.id}>
+                                            {renderTeamBox(t, idx === 0 ? tl : null)}
+                                            {idx === 0 && tlDirectEmps.length > 0 && (
+                                              <ul>
+                                                <li>
+                                                  <div className="w-64 rounded-2xl border-2 border-cyan-500/60 bg-[#0b1220] p-3 space-y-1.5 text-left">
+                                                    <p className="text-[11px] font-semibold text-cyan-300">
+                                                      Direct Reports ({tlDirectEmps.length})
+                                                    </p>
+                                                    {tlDirectEmps.map((emp) => renderChip(emp, 'emp', 'Engineer'))}
+                                                  </div>
+                                                </li>
+                                              </ul>
+                                            )}
+                                          </li>
+                                        ))}
+                                      </React.Fragment>
+                                    );
+                                  }
+
+                                  // Fallback when a Team Lead has no named team yet: show Team Lead + Engineers inside a clean team box
                                   return (
                                     <li key={tl.id}>
                                       <div
@@ -774,70 +881,38 @@ export default function HierarchyPage() {
                                         }
                                         onDragLeave={() => setOverKey('')}
                                         onDrop={canDropOn('tl') ? handleDrop({ type: 'tl', id: tl.id }) : undefined}
-                                        className={`w-64 rounded-xl flex items-center gap-1 ${
+                                        className={`w-64 rounded-2xl border-2 border-dashed border-cyan-500/50 bg-[#0b1220] p-3.5 text-left shadow-lg ${
                                           overKey === `tl:${tl.id}` ? 'ring-2 ring-cyan-400/60' : ''
                                         }`}
                                       >
-                                        <div className="flex-1 min-w-0">
-                                          {renderChip(tl, 'tl', `Team Lead · ${tlTeams.length} team${tlTeams.length === 1 ? '' : 's'}`)}
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleNode(`tl:${tl.id}`)}
-                                          className="p-1.5 rounded-lg bg-[#0b1220] border border-white/10 hover:bg-white/[0.1] text-slate-300 transition shrink-0"
-                                          title={tlCollapsed ? 'Expand teams & members' : 'Collapse teams & members'}
-                                        >
-                                          {tlCollapsed ? (
-                                            <ChevronRight className="w-3.5 h-3.5" />
-                                          ) : (
-                                            <ChevronDown className="w-3.5 h-3.5" />
+                                        <p className="text-[9px] font-bold uppercase tracking-widest text-blue-400 mb-1">
+                                          Team Lead
+                                        </p>
+                                        {renderChip(tl, 'tl', 'Team Lead')}
+                                        <div className="mx-auto my-1.5 h-4 w-0.5 bg-cyan-500/40 rounded-full" />
+                                        <p className="text-[9px] font-bold uppercase tracking-widest text-slate-500 mb-1">
+                                          Engineers ({tlDirectEmps.length})
+                                        </p>
+                                        <div className="space-y-1.5">
+                                          {tlDirectEmps.map((emp) => renderChip(emp, 'emp', 'Engineer'))}
+                                          {tlDirectEmps.length === 0 && (
+                                            <p className="rounded-xl border border-white/10 px-3 py-3 text-center text-[11px] text-slate-500">
+                                              Drag engineers here or click &ldquo;New Team&rdquo;.
+                                            </p>
                                           )}
-                                        </button>
+                                        </div>
                                       </div>
-
-                                      {/* Level 3: Teams & Employees under this Team Lead */}
-                                      <AnimatePresence initial={false}>
-                                      {!tlCollapsed && (
-                                      <motion.ul
-                                        initial={{ opacity: 0, y: -4 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -4 }}
-                                        transition={{ duration: 0.15 }}
-                                      >
-                                        {tlTeams.map((t) => (
-                                          <li key={t.id}>{renderTeamBox(t)}</li>
-                                        ))}
-                                        {tlDirectEmps.length > 0 && (
-                                          <li>
-                                            <div className="w-60 rounded-2xl border-2 border-cyan-500/60 bg-[#0b1220] p-3 space-y-1.5 text-left">
-                                              <p className="text-[11px] font-semibold text-cyan-300">
-                                                Direct Reports ({tlDirectEmps.length})
-                                              </p>
-                                              {tlDirectEmps.map((emp) => renderChip(emp, 'emp', emp.role))}
-                                            </div>
-                                          </li>
-                                        )}
-                                        {tlTeams.length === 0 && tlDirectEmps.length === 0 && (
-                                          <li>
-                                            <div className="w-60 rounded-2xl border border-dashed border-white/15 px-3 py-4 text-center text-[11px] text-slate-500">
-                                              No team yet. Click &ldquo;New Team&rdquo; or drag an employee onto {tl.name}.
-                                            </div>
-                                          </li>
-                                        )}
-                                      </motion.ul>
-                                      )}
-                                      </AnimatePresence>
                                     </li>
                                   );
                                 })}
 
                                 {directEmps.length > 0 && (
                                   <li>
-                                    <div className="w-60 rounded-2xl border-2 border-dashed border-white/15 bg-[#0b1220] p-3 space-y-1.5 text-left">
+                                    <div className="w-64 rounded-2xl border-2 border-dashed border-white/15 bg-[#0b1220] p-3 space-y-1.5 text-left">
                                       <p className="text-[11px] font-semibold text-slate-300">
                                         Direct Reports ({directEmps.length})
                                       </p>
-                                      {directEmps.map((emp) => renderChip(emp, 'emp', emp.role))}
+                                      {directEmps.map((emp) => renderChip(emp, 'emp', 'Engineer'))}
                                     </div>
                                   </li>
                                 )}
