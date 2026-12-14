@@ -197,13 +197,13 @@ export default function LandingPage() {
             </div>
 
             <h1 className="text-5xl sm:text-6xl xl:text-7xl font-bold leading-[1.08] tracking-tight">
-              Design better.
+              Quality
               <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-300 to-indigo-400">
-                Work smarter.
+                Advanced
               </span>
               <br />
-              Stay connected.
+              Engineering.
             </h1>
 
             <p className="mt-8 max-w-xl text-slate-400 text-base lg:text-lg leading-8">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, ShieldCheck, ArrowRight } from 'lucide-react';
 import { authAPI, tokenManager } from '../../lib/api';
+import { resolveHomeRouteForRole } from '../../App';
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate();
@@ -47,28 +48,14 @@ export default function ChangePasswordPage() {
       });
 
       const role = res.user?.role || tokenManager.getUserRole() || 'ENGINEER';
-      const userRoles: string[] = Array.isArray((res as any).roles)
-        ? (res as any).roles
-        : [role];
 
       tokenManager.set(res.access_token);
       if ((res as any).refresh_token) tokenManager.setRefresh((res as any).refresh_token);
       tokenManager.setUserRole(role);
       if (res.user?.name) tokenManager.setUserName(res.user.name);
 
-      // Route to Role Selection if multi-role, otherwise straight to their workspace
-      if (userRoles.length > 1) {
-        navigate('/auth/select-role', { replace: true });
-      } else {
-        const r = String(role).toUpperCase();
-        if (r === 'HR') navigate('/dashboard/hr', { replace: true });
-        else if (r === 'ADMIN') navigate('/dashboard/admin', { replace: true });
-        else if (r === 'CLIENT') navigate('/dashboard/client', { replace: true });
-        else if (r === 'QC' || r === 'QC_REVIEWER') navigate('/dashboard/qc', { replace: true });
-        else if (r === 'PROJECT_MANAGER' || r === 'PM' || r === 'PRODUCT_ENGINEER' || r === 'TEAM_LEAD')
-          navigate('/dashboard/product-engineer', { replace: true });
-        else navigate('/dashboard/engineer', { replace: true });
-      }
+      // Route directly to the user's dashboard based on their role
+      navigate(resolveHomeRouteForRole(role), { replace: true });
     } catch (err: any) {
       setError(err?.message || 'Could not update password. Please verify your temporary password.');
     } finally {

@@ -125,15 +125,8 @@ export default function LoginPage() {
         return;
       }
 
-      // Single-role HR users land directly in the standalone HR Portal dashboard
-      if (
-        String(role).toUpperCase() === 'HR' &&
-        userRoles.length <= 1
-      ) {
-        navigate('/dashboard/hr');
-      } else {
-        navigate('/auth/select-role');
-      }
+      // Route directly to the user's dashboard based on their role
+      navigate(resolveHomeRouteForRole(role), { replace: true });
     } catch (err: any) {
       setServerError(err.message || 'Authentication failed. Please verify credentials.');
     } finally {
@@ -165,7 +158,7 @@ export default function LoginPage() {
       tokenManager.setUserName(data.user?.name || name || selectedEmail.split('@')[0]);
 
       setShowGooglePicker(false);
-      navigate('/auth/select-role');
+      navigate(resolveHomeRouteForRole(resolvedRole), { replace: true });
     } catch (err: any) {
       setServerError(err.message || 'Google authorization error');
     } finally {
