@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -17,10 +17,6 @@ import {
   CheckCircle2,
   Sparkles,
   BarChart2,
-  TrendingUp,
-  Shield,
-  Briefcase,
-  Users
 } from 'lucide-react';
 import { authAPI, tokenManager } from '../../lib/api';
 import { resolveHomeRouteForRole } from '../../App';
@@ -69,11 +65,6 @@ type LoginFormData = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const modeParam = (searchParams.get('mode') || '').toLowerCase();
-  const [activeTab, setActiveTab] = useState<'USER' | 'HR' | 'CLIENT'>(
-    modeParam === 'client' ? 'CLIENT' : modeParam === 'hr' ? 'HR' : 'USER'
-  );
   const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
   const [countryCode, setCountryCode] = useState('+91');
   const [showPassword, setShowPassword] = useState(false);
@@ -112,7 +103,7 @@ export default function LoginPage() {
         password: data.password,
       });
 
-      const role = res.user?.role || res.role || activeTab;
+      const role = res.user?.role || res.role || 'USER';
       const name = res.user?.name || res.name || 'User';
       const userRoles: string[] = Array.isArray((res as any).roles)
         ? (res as any).roles
@@ -158,7 +149,7 @@ export default function LoginPage() {
     setGoogleLoading(true);
     setServerError(null);
     try {
-      const desiredRole = activeTab === 'CLIENT' ? 'CLIENT' : activeTab === 'HR' ? 'HR' : 'ADMIN';
+      const desiredRole = 'ADMIN';
       const data = await authAPI.google({
         credential: selectedEmail,
         email: selectedEmail,
@@ -229,13 +220,7 @@ export default function LoginPage() {
         <div className="my-auto z-10 max-w-lg">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-xs font-semibold mb-6">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>
-              {activeTab === 'CLIENT'
-                ? 'Client Access Portal'
-                : activeTab === 'HR'
-                ? 'HR & People Operations Portal'
-                : 'Enterprise Unified Workspace'}
-            </span>
+            <span>Enterprise Unified Workspace</span>
           </div>
           <h1 className="text-4xl xl:text-5xl font-black text-white leading-tight tracking-tight">
             Big ideas.<br />
@@ -297,85 +282,10 @@ export default function LoginPage() {
             </Link>
           </div>
 
-          {/* Role Mode Switcher Tabs */}
-          <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-900 border border-slate-800 mb-6 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('USER');
-                setServerError(null);
-              }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'USER'
-                  ? 'bg-indigo-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Team &amp; Admin</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('HR');
-                setServerError(null);
-              }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'HR'
-                  ? 'bg-[#a98ae8] text-white shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>HR Portal</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('CLIENT');
-                setServerError(null);
-              }}
-              className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 ${
-                activeTab === 'CLIENT'
-                  ? 'bg-amber-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Briefcase className="w-3.5 h-3.5" />
-              <span>Client Portal</span>
-            </button>
-          </div>
-
           <div className="mb-6">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-2xl font-black text-white">
-                {activeTab === 'CLIENT'
-                  ? 'Client Workspace Login'
-                  : activeTab === 'HR'
-                  ? 'HR & People Portal Login'
-                  : 'Welcome back'}
-              </h2>
-              {activeTab === 'HR' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoginMethod('email');
-                    setValue('inputType', 'email');
-                    setValue('email', 'hr@quade.io');
-                    setValue('password', 'hr123456');
-                  }}
-                  className="px-2.5 py-1 rounded-md bg-[#a98ae8]/15 border border-[#a98ae8]/40 text-[10px] font-semibold text-[#d1beff] hover:bg-[#a98ae8]/25 shrink-0"
-                >
-                  Fill HR Login
-                </button>
-              )}
-            </div>
+            <h2 className="text-2xl font-black text-white">Welcome back</h2>
             <p className="text-xs text-slate-400 mt-1">
-              {activeTab === 'CLIENT'
-                ? 'Sign in to access your assigned client deliverable boards'
-                : activeTab === 'HR'
-                ? 'Sign in to manage People, Attendance, Leave, KPIs & Reporting Hierarchy'
-                : 'Sign in to your organization sovereign workspace'}
+              Sign in with your email or phone number and password
             </p>
           </div>
 
@@ -525,11 +435,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`w-full text-sm font-bold flex items-center justify-center gap-2 mt-6 py-3.5 rounded-xl transition-all shadow-lg ${
-                activeTab === 'CLIENT'
-                  ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30'
-                  : 'btn-primary'
-              }`}
+              className="w-full text-sm font-bold flex items-center justify-center gap-2 mt-6 py-3.5 rounded-xl transition-all shadow-lg btn-primary"
             >
               {isSubmitting ? (
                 <span className="inline-flex items-center gap-2">
@@ -538,7 +444,7 @@ export default function LoginPage() {
                 </span>
               ) : (
                 <>
-                  <span>Sign In as {activeTab}</span>
+                  <span>Sign In</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
