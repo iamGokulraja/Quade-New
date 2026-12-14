@@ -19,17 +19,12 @@ router = APIRouter(prefix="/admin/users", tags=["Admin User Management"])
 # Spec role inputs -> SQLAlchemy UserRole enum
 ALLOWED_EMPLOYEE_ROLE_MAP: Dict[str, UserRole] = {
     "admin": UserRole.ADMIN,
-    "product_engineer": UserRole.PRODUCT_ENGINEER,
     "team_lead": UserRole.TEAM_LEAD,
     "pm": UserRole.PROJECT_MANAGER,
     "project_manager": UserRole.PROJECT_MANAGER,
-    "engineer": UserRole.ENGINEER,
     "qc": UserRole.QC_REVIEWER,
     "qc_reviewer": UserRole.QC_REVIEWER,
-    "field": UserRole.FIELD,
     "hr": UserRole.HR,
-    "sales": UserRole.SALES,
-    "finance": UserRole.FINANCE,
 }
 
 # SQLAlchemy UserRole enum -> canonical short role name
@@ -103,7 +98,7 @@ def _resolve_employee_role(raw_role: str) -> UserRole:
             status_code=400,
             detail=(
                 f"Invalid employee role '{raw_role}'. Allowed roles: "
-                "admin, hr, product_engineer, team_lead, pm, engineer, qc, field, sales, finance."
+                "admin, hr, team_lead, project_manager, and qc."
             ),
         )
     return mapped
@@ -380,7 +375,7 @@ def download_bulk_import_template(
         cell.font = header_font
 
     sample_rows = [
-        ["Aarav Sharma", "aarav.sharma@quade.io", "engineer", "+919876543210", "Quade@4821"],
+        ["Aarav Sharma", "aarav.sharma@quade.io", "qc", "+919876543210", "Quade@4821"],
         ["Priya Nair", "priya.nair@quade.io", "team_lead", "+919876543211", "Quade@5932"],
         ["Vikram Rao", "vikram.rao@quade.io", "project_manager", "+919876543212", "Quade@6043"],
     ]
@@ -470,7 +465,7 @@ async def bulk_import_users(
     for idx, row in enumerate(rows, start=2):
         name = (row.get("name") or row.get("full_name") or "").strip()
         email = (row.get("email") or "").strip().lower()
-        raw_role = (row.get("role") or "engineer").strip().lower()
+        raw_role = (row.get("role") or "pm").strip().lower()
         phone = (row.get("phone") or "").strip() or None
         raw_temp_pwd = (
             row.get("temp_password")

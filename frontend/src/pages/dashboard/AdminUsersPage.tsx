@@ -18,13 +18,10 @@ import {
 } from '../../lib/api';
 
 const ROLE_OPTIONS = [
-  { value: 'pm', label: 'PM (Project Manager)', badgeColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
-  { value: 'engineer', label: 'Engineer', badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
-  { value: 'qc', label: 'QC (Quality Control)', badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-  { value: 'field', label: 'Field Installer', badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
-  { value: 'product_engineer', label: 'Product Engineer (Approver)', badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
-  { value: 'team_lead', label: 'Team Lead (Approver)', badgeColor: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
+  { value: 'pm', label: 'Project Manager', badgeColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+  { value: 'team_lead', label: 'Team Lead', badgeColor: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
   { value: 'hr', label: 'HR', badgeColor: 'bg-pink-500/20 text-pink-300 border-pink-500/30' },
+  { value: 'qc', label: 'QC Employee', badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
   { value: 'admin', label: 'Admin', badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
 ];
 
@@ -57,7 +54,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
-  const [role, setRole] = useState<string>('engineer');
+  const [role, setRole] = useState<string>('pm');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [deletingEmp, setDeletingEmp] = useState<AdminEmployeeRecord | null>(null);
@@ -108,7 +105,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
       setEmail('');
       setPassword('');
       setPhone('');
-      setRole('engineer');
+      setRole('pm');
       showToast('Employee added successfully. They can now log in.');
       await loadEmployees();
       onEmployeeChange?.();
@@ -156,7 +153,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
             Internal Employees &amp; Team Roles
           </h1>
           <p className="text-xs text-[#8c8d9e] mt-1">
-            Add and manage PMs, Engineers, QC Reviewers, Field Installers, Product Engineers, Team Leads, and HR staff.
+            Add and manage Project Managers, Team Leads, HR staff, QC Employees, and Admins.
           </p>
         </div>
 

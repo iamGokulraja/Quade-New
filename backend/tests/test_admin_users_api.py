@@ -13,7 +13,7 @@ def test_admin_create_list_status_and_login_employee(
     adm_user.organization_id = "org-quade-001"
     db_session.commit()
 
-    emp_email = "new.engineer.emp@quade.io"
+    emp_email = "new.pm.emp@quade.io"
     emp_password = "EmployeePassword123!"
 
     # 1. Non-admin (Engineer) gets 403 on GET and POST /api/v1/admin/users
@@ -25,7 +25,7 @@ def test_admin_create_list_status_and_login_employee(
                 "name": "Blocked Emp",
                 "email": "blocked@quade.io",
                 "password": emp_password,
-                "role": "engineer",
+                "role": "pm",
             },
             headers=eng_hdr,
         ).status_code
@@ -39,7 +39,7 @@ def test_admin_create_list_status_and_login_employee(
             "name": "Liam Drafter",
             "email": emp_email,
             "password": emp_password,
-            "role": "engineer",
+            "role": "pm",
             "phone": "+15559990011",
         },
         headers=adm,
@@ -47,7 +47,7 @@ def test_admin_create_list_status_and_login_employee(
     assert created.status_code in (200, 201), created.text
     emp_data = created.json()
     assert emp_data["email"] == emp_email
-    assert emp_data["role"] == "engineer"
+    assert emp_data["role"] == "pm"
     assert emp_data["is_active"] is True
     assert emp_data["is_verified"] is True
     assert emp_data["organization_id"] == "org-quade-001"
@@ -76,6 +76,18 @@ def test_admin_create_list_status_and_login_employee(
         headers=adm,
     )
     assert client_role_attempt.status_code == 400
+
+    removed_role_attempt = client.post(
+        "/api/v1/admin/users",
+        json={
+            "name": "Legacy Engineer Role",
+            "email": "legacy.engineer@quade.io",
+            "password": emp_password,
+            "role": "engineer",
+        },
+        headers=adm,
+    )
+    assert removed_role_attempt.status_code == 400
 
     # 4. Newly created employee can log in immediately via POST /api/v1/auth/login
     login_res = client.post(
