@@ -9,6 +9,14 @@ interface MorningCheckInModalProps {
   onDismiss?: () => void;
 }
 
+export function getTimeOfDayGreeting(now: Date = new Date()): { greeting: string; isNight: boolean } {
+  const h = now.getHours();
+  if (h >= 5 && h < 12) return { greeting: 'Good Morning', isNight: false };
+  if (h >= 12 && h < 17) return { greeting: 'Good Afternoon', isNight: false };
+  if (h >= 17 && h < 21) return { greeting: 'Good Evening', isNight: true };
+  return { greeting: 'Good Night', isNight: true };
+}
+
 export function MorningCheckInModal({
   open,
   userName,
@@ -18,6 +26,7 @@ export function MorningCheckInModal({
   const [plan, setPlan] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { greeting, isNight } = getTimeOfDayGreeting();
 
   if (!open) return null;
 
@@ -44,12 +53,16 @@ export function MorningCheckInModal({
       <div className="w-full max-w-lg bg-[#141520] border border-slate-800 rounded-lg shadow-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-800 bg-[#141520] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-md bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center">
-              <Sun className="w-4 h-4 text-indigo-400" />
+            <div className="w-9 h-9 rounded-md bg-blue-600/20 border border-blue-500/30 flex items-center justify-center">
+              {isNight ? (
+                <Moon className="w-4 h-4 text-cyan-300" />
+              ) : (
+                <Sun className="w-4 h-4 text-amber-300" />
+              )}
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                Good morning, {userName}!
+                {greeting}, {userName}!
               </h2>
               <p className="text-[11px] text-slate-400">
                 Daily Shift Check-In · Required before starting Work Orders

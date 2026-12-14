@@ -111,16 +111,12 @@ def _seed_phase1_demo_data(db, admin: User) -> None:
     # Seed RBAC roles & permissions idempotently
     role_specs = [
         ("ADMIN", "Platform administrator with full permissions", True),
-        ("PRODUCT_ENGINEER", "Approver who reviews submissions, assigns teams, and starts builds", True),
-        ("TEAM_LEAD", "Approver who reviews submissions, assigns teams, and manages work orders", True),
-        ("PROJECT_MANAGER", "Manages assigned projects and schedules", True),
-        ("OPERATIONS_HEAD", "Oversees multi-project operations", True),
-        ("ENGINEER", "Handles engineering work orders and shop drawings", True),
-        ("QC_REVIEWER", "Inspects shop drawings and submittals", True),
-        ("FIELD", "Field installation & site verification", True),
-        ("FINANCE", "Restricted commercial billing & rate schedule access", True),
+        ("PROJECT_MANAGER", "Manages projects, approvals, teams, and schedules", True),
+        ("TEAM_LEAD", "Leads assigned teams and manages work orders", True),
+        ("HR", "Manages people operations, attendance, leave, and KPIs", True),
+        ("QC_REVIEWER", "Inspects shop drawings and quality submittals", True),
+        ("ENGINEER", "Employee handling engineering work orders and shop drawings", True),
         ("CLIENT", "External client scoped to shared customer projects", True),
-        ("USER", "Standard workspace member", True),
     ]
     perm_specs = [
         ("project:create", "Create projects and customers"),

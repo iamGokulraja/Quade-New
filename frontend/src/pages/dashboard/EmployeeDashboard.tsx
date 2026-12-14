@@ -290,7 +290,13 @@ export default function EmployeeDashboard() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-xl font-extrabold text-white tracking-tight">
-                  Good morning, {userName}
+                  {(() => {
+                    const h = new Date().getHours();
+                    if (h >= 5 && h < 12) return 'Good Morning';
+                    if (h >= 12 && h < 17) return 'Good Afternoon';
+                    if (h >= 17 && h < 21) return 'Good Evening';
+                    return 'Good Night';
+                  })()}, {userName}
                 </h1>
                 <span className="px-2 py-0.5 rounded bg-[#302044] text-[#a98ae8] font-mono text-[10px] font-bold">
                   {userRole}

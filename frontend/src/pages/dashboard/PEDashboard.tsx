@@ -33,7 +33,7 @@ export default function PEDashboard() {
   const roleLabel =
     (tokenManager.getUserRole() || '').toUpperCase() === 'TEAM_LEAD'
       ? 'Team Lead Command Center'
-      : 'Product Engineer Command Center';
+      : 'Project Manager Command Center';
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard', 'product-engineer'],

@@ -192,7 +192,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
 const ROUTE_TITLES: Record<string, string> = {
   '/dashboard/admin': 'Executive Operations Overview',
   '/dashboard/admin/analytics': 'Executive Analytics & Profitability Hub',
-  '/dashboard/product-engineer': 'Product Engineer Command Center',
+  '/dashboard/product-engineer': 'Project Manager Command Center',
   '/dashboard/engineer': 'Engineering Workspace',
   '/dashboard/qc': 'QC Review Center',
   '/dashboard/qc/formula-settings': 'QC Formula Settings',
@@ -355,7 +355,11 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     !checkInDismissed;
 
   const checkInTimeFormatted = todayLog?.check_in_at
-    ? new Date(todayLog.check_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    ? new Date(
+        /[zZ]|[+-]\d{2}:\d{2}$/.test(todayLog.check_in_at)
+          ? todayLog.check_in_at
+          : `${todayLog.check_in_at}Z`
+      ).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
 
   // Separate standalone HR Portal dashboard format for the HR role

@@ -18,22 +18,31 @@ import {
 } from '../../lib/api';
 
 const ROLE_OPTIONS = [
-  { value: 'pm', label: 'Project Manager', badgeColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30' },
+  { value: 'admin', label: 'Admin', badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+  { value: 'pm', label: 'Project Manager', badgeColor: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
   { value: 'team_lead', label: 'Team Lead', badgeColor: 'bg-teal-500/20 text-teal-300 border-teal-500/30' },
   { value: 'hr', label: 'HR', badgeColor: 'bg-pink-500/20 text-pink-300 border-pink-500/30' },
-  { value: 'qc', label: 'QC Employee', badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
-  { value: 'admin', label: 'Admin', badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30' },
+  { value: 'qc', label: 'QC', badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
+  { value: 'employee', label: 'Employee', badgeColor: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
 ];
 
 function getRoleBadge(role: string) {
   const key = (role || '').toLowerCase();
-  const found = ROLE_OPTIONS.find((r) => r.value === key);
+  const mapped =
+    key === 'engineer'
+      ? 'employee'
+      : key === 'project_manager' || key === 'product_engineer'
+      ? 'pm'
+      : key === 'qc_reviewer'
+      ? 'qc'
+      : key;
+  const found = ROLE_OPTIONS.find((r) => r.value === mapped);
   if (found) {
-    return { label: found.value.toUpperCase(), className: found.badgeColor };
+    return { label: found.label, className: found.badgeColor };
   }
   return {
     label: role.toUpperCase(),
-    className: 'bg-[#302044] text-[#a98ae8] border-[#a98ae8]/30',
+    className: 'bg-blue-500/15 text-blue-300 border-blue-400/30',
   };
 }
 

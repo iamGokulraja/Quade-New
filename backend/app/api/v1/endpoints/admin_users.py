@@ -16,31 +16,34 @@ from app.models.user import User, UserRole
 
 router = APIRouter(prefix="/admin/users", tags=["Admin User Management"])
 
-# Spec role inputs -> SQLAlchemy UserRole enum
+# Canonical role inputs -> SQLAlchemy UserRole enum
 ALLOWED_EMPLOYEE_ROLE_MAP: Dict[str, UserRole] = {
     "admin": UserRole.ADMIN,
-    "team_lead": UserRole.TEAM_LEAD,
-    "pm": UserRole.PROJECT_MANAGER,
     "project_manager": UserRole.PROJECT_MANAGER,
+    "pm": UserRole.PROJECT_MANAGER,
+    "team_lead": UserRole.TEAM_LEAD,
+    "hr": UserRole.HR,
     "qc": UserRole.QC_REVIEWER,
     "qc_reviewer": UserRole.QC_REVIEWER,
-    "hr": UserRole.HR,
+    "qc_employee": UserRole.QC_REVIEWER,
+    "employee": UserRole.ENGINEER,
+    "engineer": UserRole.ENGINEER,
 }
 
 # SQLAlchemy UserRole enum -> canonical short role name
 ROLE_TO_SHORT: Dict[UserRole, str] = {
     UserRole.ADMIN: "admin",
-    UserRole.PRODUCT_ENGINEER: "product_engineer",
-    UserRole.TEAM_LEAD: "team_lead",
+    UserRole.PRODUCT_ENGINEER: "pm",
     UserRole.PROJECT_MANAGER: "pm",
-    UserRole.ENGINEER: "engineer",
-    UserRole.QC_REVIEWER: "qc",
-    UserRole.FIELD: "field",
-    UserRole.OPERATIONS_HEAD: "operations_head",
-    UserRole.FINANCE: "finance",
-    UserRole.SALES: "sales",
+    UserRole.TEAM_LEAD: "team_lead",
     UserRole.HR: "hr",
-    UserRole.USER: "user",
+    UserRole.QC_REVIEWER: "qc",
+    UserRole.ENGINEER: "employee",
+    UserRole.FIELD: "employee",
+    UserRole.OPERATIONS_HEAD: "pm",
+    UserRole.FINANCE: "employee",
+    UserRole.SALES: "employee",
+    UserRole.USER: "employee",
     UserRole.CLIENT: "client",
 }
 
