@@ -183,7 +183,7 @@ export default function CreatePostModal({ open, onClose, initialImageUrl }: Crea
               )}
               <p className="text-xs text-slate-300 font-medium">
                 {uploading
-                  ? 'Uploading to S3 spotlight/ folder...'
+                  ? 'Uploading...'
                   : `Drag & drop or click to add photos (${imageUrls.length}/${MAX_IMAGES})`}
               </p>
               <p className="text-[10px] text-slate-500">JPG, PNG, WebP, GIF · Max 5 MB per image</p>

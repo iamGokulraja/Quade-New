@@ -108,7 +108,7 @@ export default function SpotlightPage() {
               QUADE Spotlight
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
-              Wins, celebrations, and milestones stored in the isolated <span className="font-mono text-[#a98ae8]">spotlight/</span> S3 folder.
+              Wins, celebrations, and milestones shared across the team.
             </p>
           </div>
 
@@ -139,7 +139,7 @@ export default function SpotlightPage() {
           <div className="bg-[#141520] border border-[#25273a] rounded-2xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#25273a] flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200">
-                Dedicated S3 Folder: <span className="font-mono text-[#a98ae8]">spotlight/</span>
+                Company Spotlight Feed
               </span>
               <button
                 type="button"

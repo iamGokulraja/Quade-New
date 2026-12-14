@@ -142,13 +142,49 @@ def _serialize_kpi_settings(row: Optional[KpiSettings], organization_id: Optiona
     }
 
 
+_KPI_SCHEMA_CHECKED = False
+
+
+def _ensure_kpi_and_attendance_columns(db: Session) -> None:
+    """Idempotently add newer KPI & Attendance columns on existing Postgres/SQLite databases."""
+    global _KPI_SCHEMA_CHECKED
+    if _KPI_SCHEMA_CHECKED:
+        return
+    from sqlalchemy import text
+
+    stmts = [
+        "ALTER TABLE kpi_settings ADD COLUMN IF NOT EXISTS performance_excellent_min DOUBLE PRECISION NOT NULL DEFAULT 90.0",
+        "ALTER TABLE kpi_settings ADD COLUMN IF NOT EXISTS performance_good_min DOUBLE PRECISION NOT NULL DEFAULT 75.0",
+        "ALTER TABLE kpi_settings ADD COLUMN IF NOT EXISTS performance_average_min DOUBLE PRECISION NOT NULL DEFAULT 60.0",
+        "ALTER TABLE kpi_settings ADD COLUMN IF NOT EXISTS performance_at_risk_min DOUBLE PRECISION NOT NULL DEFAULT 40.0",
+        "ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS check_in_location VARCHAR(255)",
+        "ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS check_out_location VARCHAR(255)",
+    ]
+    for stmt in stmts:
+        try:
+            db.execute(text(stmt))
+            db.commit()
+        except Exception:
+            db.rollback()
+    _KPI_SCHEMA_CHECKED = True
+
+
 def get_or_default_kpi_settings(db: Session, organization_id: Optional[str]) -> Dict[str, Any]:
-    """Return the organization's saved KpiSettings or safe defaults."""
-    if organization_id:
-        row = db.query(KpiSettings).filter(KpiSettings.organization_id == organization_id).first()
-    else:
-        row = db.query(KpiSettings).filter(KpiSettings.organization_id.is_(None)).first()
-    return _serialize_kpi_settings(row, organization_id)
+    """Return the organization's saved KpiSettings or safe defaults (auto-heals missing columns)."""
+    for attempt in range(2):
+        try:
+            if organization_id:
+                row = db.query(KpiSettings).filter(KpiSettings.organization_id == organization_id).first()
+            else:
+                row = db.query(KpiSettings).filter(KpiSettings.organization_id.is_(None)).first()
+            return _serialize_kpi_settings(row, organization_id)
+        except Exception:
+            db.rollback()
+            if attempt == 0:
+                _ensure_kpi_and_attendance_columns(db)
+            else:
+                return _serialize_kpi_settings(None, organization_id)
+    return _serialize_kpi_settings(None, organization_id)
 
 
 def compute_grade(score_pct: float, cfg: Dict[str, Any]) -> str:

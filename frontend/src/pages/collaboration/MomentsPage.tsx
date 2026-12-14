@@ -136,7 +136,7 @@ export default function MomentsPage() {
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md bg-[#101116] border border-[#25273a] hover:border-[#a98ae8] text-xs text-slate-200 disabled:opacity-50"
             >
               <Upload className="w-3.5 h-3.5 text-[#a98ae8]" />
-              <span>{uploadMutation.isPending ? 'Uploading to S3...' : 'Upload Photo'}</span>
+              <span>{uploadMutation.isPending ? 'Uploading...' : 'Upload Photo'}</span>
             </button>
 
             <input

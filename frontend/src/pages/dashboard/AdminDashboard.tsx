@@ -443,7 +443,7 @@ export default function AdminDashboard() {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        notify(`Generated presigned S3 download URL for ${fileName}.`);
+        notify(`Opening download for ${fileName}.`);
       } else {
         setViewingPdfDoc({
           id: docId,
@@ -462,7 +462,7 @@ export default function AdminDashboard() {
         setIsPdfModalOpen(true);
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to fetch presigned S3 URL.');
+      notify(err instanceof Error ? err.message : 'Unable to fetch download URL.');
     }
   };
 
@@ -487,15 +487,15 @@ export default function AdminDashboard() {
         headers: init.required_headers || { 'Content-Type': mimeType },
         body: file,
       });
-      if (!putRes.ok) throw new Error(`Direct S3 upload failed (${putRes.status})`);
+      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`);
       await documentAPI.uploadComplete(init.document_id, {
         version_id: init.version_id,
         size_bytes: file.size,
       });
-      notify(`Uploaded ${file.name} directly to S3.`);
+      notify(`Uploaded ${file.name}.`);
       await queryClient.invalidateQueries({ queryKey: ['projectResources', selectedProject.id] });
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Direct S3 upload failed.');
+      notify(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
       setUploadingDoc(false);
     }
@@ -999,7 +999,7 @@ export default function AdminDashboard() {
                   {(
                     [
                       { key: 'workorders', label: `Work Orders (${projectResources?.wos.length ?? 0})` },
-                      { key: 'files', label: `S3 Files (${projectResources?.docs.length ?? 0})` },
+                      { key: 'files', label: `Files (${projectResources?.docs.length ?? 0})` },
                       { key: 'details', label: `Details & Team (${teamData?.members.length ?? 0})` },
                       { key: 'analytics', label: 'Analytics' },
                       { key: 'notes', label: `Notes & Activity (${projectResources?.act.length ?? 0})` },
@@ -1064,7 +1064,7 @@ export default function AdminDashboard() {
                           className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                         >
                           <Upload className="w-3.5 h-3.5" />
-                          {uploadingDoc ? 'Uploading to S3...' : 'Direct S3 Upload'}
+                          {uploadingDoc ? 'Uploading...' : 'Upload File'}
                         </button>
                       </div>
                     </div>

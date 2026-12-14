@@ -72,6 +72,33 @@ export async function reverseGeocodePlace(lat: number, lng: number): Promise<str
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
 }
 
+async function detectIpLocationFallback(): Promise<DetectedLocation | null> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    const res = await fetch('https://get.geojs.io/v1/ip/geo.json', { signal: controller.signal });
+    window.clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const city = (data?.city || '').trim();
+    const region = (data?.region || '').trim();
+    const country = (data?.country || '').trim();
+    const lat = data?.latitude ? Number(data.latitude) : undefined;
+    const lng = data?.longitude ? Number(data.longitude) : undefined;
+    const parts = [city, region || country].filter(Boolean);
+    if (parts.length > 0) {
+      return {
+        lat: Number.isFinite(lat) ? lat : undefined,
+        lng: Number.isFinite(lng) ? lng : undefined,
+        location: parts.join(', ').slice(0, 120),
+      };
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+  return null;
+}
+
 export async function detectCurrentLocation(): Promise<DetectedLocation> {
   try {
     const pos = await getBrowserPosition();
@@ -80,6 +107,13 @@ export async function detectCurrentLocation(): Promise<DetectedLocation> {
     const location = await reverseGeocodePlace(lat, lng);
     return { lat, lng, location };
   } catch (err: any) {
+    const ipLoc = await detectIpLocationFallback();
+    if (ipLoc) {
+      return {
+        ...ipLoc,
+        warning: 'Using approximate network location (allow browser GPS for exact coordinates).',
+      };
+    }
     return { warning: err?.message || 'Location could not be detected.' };
   }
 }

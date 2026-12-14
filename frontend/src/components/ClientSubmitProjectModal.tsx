@@ -323,7 +323,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
         const entry = selectedFiles[slot.fileType];
         if (!entry?.file) continue;
 
-        setSubmitStage(`Uploading ${slot.fileType} to S3: ${entry.fileName}...`);
+        setSubmitStage(`Uploading ${slot.fileType}: ${entry.fileName}...`);
         setSelectedFiles((prev) => ({
           ...prev,
           [slot.fileType]: { ...prev[slot.fileType]!, uploadStatus: 'uploading', progress: 15 },
@@ -357,7 +357,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
       }
 
       // 3. Finalize submission & notify Admins/Approvers
-      setSubmitStage('Finalizing S3 vault & notifying engineering review team...');
+      setSubmitStage('Finalizing upload & notifying engineering review team...');
       await phase3IntakeAPI.finalizeProject(projectId, uploadedRecords);
 
       onSuccess();
@@ -392,7 +392,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
           <div>
             <h2 className="text-sm font-semibold text-white">Submit New Millwork Project</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Upload S3 files first to auto-fill details from your PDF, then edit &amp; submit
+              Upload files first to auto-fill details from your PDF, then edit &amp; submit
             </p>
           </div>
           <button
@@ -813,7 +813,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                 <div className="text-xs font-semibold text-white flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>S3 Document Vault Package</span>
+                    <span>Document Package</span>
                   </span>
                   {submitStage && <span className="text-indigo-400 font-normal">{submitStage}</span>}
                 </div>
@@ -915,7 +915,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                 className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-md text-xs inline-flex items-center gap-1.5 disabled:opacity-50 transition-colors"
               >
                 {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                <span>{submitting ? 'Submitting to S3 Vault...' : 'Submit Project'}</span>
+                <span>{submitting ? 'Uploading...' : 'Submit Project'}</span>
               </button>
             )}
           </div>

@@ -111,7 +111,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
     try {
       await phase3IntakeAPI.approveProject(
         selectedProject.id,
-        approvalNotes.trim() || 'All mandatory S3 intake documents verified and approved.'
+        approvalNotes.trim() || 'All mandatory intake documents verified and approved.'
       );
       await refreshQueue();
       notify(`Approved project "${selectedProject.name}" (${selectedProject.project_number}).`);
@@ -248,7 +248,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
               </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Inspect presigned S3 intake packages (Arch PDF, CAD, PMWB, CTA), approve or reject submissions, and manage project rooms, blocks, and RFIs.
+              Inspect intake packages (Arch PDF, CAD, PMWB, CTA), approve or reject submissions, and manage project rooms, blocks, and RFIs.
             </p>
           </div>
           <button
@@ -372,7 +372,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                       : 'bg-slate-800 text-slate-300 hover:text-white'
                   }`}
                 >
-                  S3 Intake Files ({selectedProject.files.length})
+                  Intake Files ({selectedProject.files.length})
                 </button>
                 <button
                   type="button"
@@ -416,7 +416,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
 
                   <div className="p-3 bg-[#0b0d14] border border-slate-800 rounded-lg space-y-2">
                     <div className="text-xs font-semibold text-white">
-                      Uploaded S3 Documents ({selectedProject.files.length})
+                      Uploaded Documents ({selectedProject.files.length})
                     </div>
                     {selectedProject.files.length === 0 ? (
                       <p className="text-xs text-slate-500">No files attached to this project.</p>
@@ -450,7 +450,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                                   rel="noreferrer"
                                   onClick={(e) => e.stopPropagation()}
                                   className="p-1 rounded hover:bg-slate-800 text-indigo-400 shrink-0"
-                                  title="Open presigned S3 download URL in new tab"
+                                  title="Open download URL in new tab"
                                 >
                                   <ExternalLink className="w-3.5 h-3.5" />
                                 </a>
@@ -489,20 +489,20 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                         rel="noreferrer"
                         className="text-indigo-400 hover:text-indigo-300 inline-flex items-center gap-1 text-[11px]"
                       >
-                        <span>Presigned S3 Link (5m)</span>
+                        <span>Secure Preview Link</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
                   </div>
                   {activeFile?.download_url ? (
                     <iframe
-                      title={`S3 Preview ${activeFile.file_name}`}
+                      title={`Preview ${activeFile.file_name}`}
                       src={activeFile.download_url}
                       className="w-full flex-1 bg-slate-950 border-0 min-h-[320px]"
                     />
                   ) : (
                     <div className="flex-1 flex items-center justify-center text-xs text-slate-500 p-6">
-                      Select an uploaded file on the left to inspect its presigned S3 document stream.
+                      Select an uploaded file on the left to preview the document.
                     </div>
                   )}
                 </div>

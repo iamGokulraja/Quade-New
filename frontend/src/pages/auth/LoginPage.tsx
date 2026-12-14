@@ -444,10 +444,6 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="mt-4 text-center text-[11px] text-slate-500 font-mono">
-            Default Admin: admin@quade.io / admin123
-          </p>
-
           <div className="mt-4 text-center text-xs text-slate-400">
             Need an account?{' '}
             <Link to="/auth/register" className="text-blue-400 hover:text-cyan-300 font-semibold hover:underline transition-colors">

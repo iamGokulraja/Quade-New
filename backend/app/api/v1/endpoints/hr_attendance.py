@@ -16,7 +16,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import get_current_user
-from app.api.v1.endpoints.hr_kpi import _parse_cutoff_minutes, get_or_default_kpi_settings
+from app.api.v1.endpoints.hr_kpi import (
+    _ensure_kpi_and_attendance_columns,
+    _parse_cutoff_minutes,
+    get_or_default_kpi_settings,
+)
 from app.core.database import get_db
 from app.dependencies.auth import require_role
 from app.models.hr_social import AttendanceLog
@@ -118,6 +122,7 @@ def _resolve_org_cutoff_minutes(db: Session, organization_id: Optional[str]) -> 
             int(cfg.get("grace_minutes", 0) or 0),
         )
     except Exception:
+        db.rollback()
         return LATE_HOUR_IST * 60 + LATE_MINUTE_IST
 
 
@@ -156,6 +161,7 @@ def check_in(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    _ensure_kpi_and_attendance_columns(db)
     today = _today_ist()
     existing = (
         db.query(AttendanceLog)
@@ -192,6 +198,7 @@ def check_out(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    _ensure_kpi_and_attendance_columns(db)
     today = _today_ist()
     log = (
         db.query(AttendanceLog)
@@ -266,6 +273,7 @@ def get_my_attendance_logs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    _ensure_kpi_and_attendance_columns(db)
     rows = (
         db.query(AttendanceLog)
         .filter(AttendanceLog.user_id == current_user.id)

@@ -598,7 +598,7 @@ export default function QCAutomationPanel({
             <div>
               <h2 className="text-sm font-semibold text-white">Drawing Quality Review — Architectural &amp; Engineering QA Suite</h2>
               <p className="text-[11px] text-slate-400">
-                Fetch Engineer-submitted drawings directly from S3 or upload a PDF set to run R1–R6 + B1 automated inspection.
+                Fetch Engineer-submitted drawings directly from project files or upload a PDF set to run R1–R6 + B1 automated inspection.
               </p>
             </div>
           </div>
@@ -637,7 +637,7 @@ export default function QCAutomationPanel({
             )}
             <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-[11px]">
               <Cloud className="w-3 h-3" />
-              <span>S3 Vault</span>
+              <span>Project Files</span>
             </span>
           </div>
         </div>
@@ -711,7 +711,7 @@ export default function QCAutomationPanel({
               }}
             />
             <Upload className="w-4 h-4 text-sky-400 shrink-0" />
-            <span className="truncate">New Upload — Drag &amp; drop PDF to S3 &amp; Analyze</span>
+            <span className="truncate">New Upload — Drag &amp; drop PDF to Upload &amp; Analyze</span>
           </div>
         </div>
       </div>
@@ -1227,7 +1227,7 @@ export default function QCAutomationPanel({
           <h3 className="text-sm font-semibold text-white">
             Recent Automated QC Runs ({historyRes?.total ?? 0})
           </h3>
-          <span className="text-xs text-slate-400">Stored in S3 &amp; PostgreSQL</span>
+          <span className="text-xs text-slate-400">Saved securely</span>
         </div>
         {!historyRes || historyRes.items.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-400">

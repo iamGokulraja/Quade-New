@@ -430,7 +430,7 @@ export default function ClientDashboard() {
   }, []);
 
   useEffect(() => {
-    document.title = 'QUADE CONNECT — Client Portal & S3 Document Vault';
+    document.title = 'QUADE CONNECT — Client Portal';
     void loadClientProjects();
     void loadOverview();
     void loadNotificationsAndSupport();
@@ -650,7 +650,7 @@ export default function ClientDashboard() {
             </div>
             <div>
               <div className="text-xs font-bold tracking-wider text-white uppercase">QUADE CONNECT</div>
-              <div className="text-[11px] text-slate-400">Client Portal &amp; S3 Vault</div>
+              <div className="text-[11px] text-slate-400">Client Portal</div>
             </div>
           </div>
 
@@ -765,7 +765,7 @@ export default function ClientDashboard() {
                 : activeNav === 'my-projects'
                 ? 'My Projects & Operational Scope'
                 : activeNav === 'uploads'
-                ? 'AWS S3 Document Vault & Presigned Uploads'
+                ? 'Document Vault & Uploads'
                 : 'Client Support & RFI Clarifications'}
             </h1>
           </div>
@@ -1022,7 +1022,7 @@ export default function ClientDashboard() {
                   <div>
                     <h2 className="text-sm font-semibold text-white">Submitted Projects ({projects.length})</h2>
                     <p className="text-xs text-slate-400">
-                      Select any project row to view its live Rooms &amp; Elevations, Blocks, Operation Reviews, S3 Files, and RFI Clarifications.
+                      Select any project row to view its live Rooms &amp; Elevations, Blocks, Operation Reviews, Project Files, and RFI Clarifications.
                     </p>
                   </div>
                 </div>
@@ -1036,7 +1036,7 @@ export default function ClientDashboard() {
                 ) : projects.length === 0 ? (
                   <div className="p-6 text-center border border-dashed border-slate-800 rounded-lg space-y-3">
                     <p className="text-xs text-slate-400">
-                      You have not submitted any projects yet. Click &ldquo;Submit New Project&rdquo; to upload your Architecture PDF, PMWB Excel, and CTA PDF to the S3 Document Vault.
+                      You have not submitted any projects yet. Click &ldquo;Submit New Project&rdquo; to upload your Architecture PDF, PMWB Excel, and CTA PDF.
                     </p>
                     <button
                       type="button"
@@ -1055,7 +1055,7 @@ export default function ClientDashboard() {
                           <th className="p-3">Project Name</th>
                           <th className="p-3">Status</th>
                           <th className="p-3">Submitted Date</th>
-                          <th className="p-3">S3 Files</th>
+                          <th className="p-3">Files</th>
                           <th className="p-3 text-right">Action</th>
                         </tr>
                       </thead>
@@ -1707,7 +1707,7 @@ export default function ClientDashboard() {
                                 <span>Live Project Process Tracking &amp; Flow Diagram</span>
                               </h4>
                               <p className="text-[11px] text-slate-400 mt-0.5">
-                                Real-time stage progression from initial S3 intake through engineering, QC verification, diagram delivery, and client sign-off.
+                                Real-time stage progression from initial intake through engineering, QC verification, diagram delivery, and client sign-off.
                               </p>
                             </div>
                             <span className="px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-mono text-xs font-medium self-start sm:self-auto">
@@ -1968,7 +1968,7 @@ export default function ClientDashboard() {
                     className="w-full bg-[#0b0d14] border border-slate-800 rounded-md px-3 py-2 text-white"
                   >
                     <option value="Drawing Question">Drawing / Elevation Clarification</option>
-                    <option value="S3 Document Upload">S3 Document Vault Upload</option>
+                    <option value="S3 Document Upload">Document Upload</option>
                     <option value="Schedule & Delivery">Schedule &amp; Delivery Milestone</option>
                     <option value="RFI Follow-Up">RFI Follow-Up</option>
                   </select>
@@ -2040,7 +2040,7 @@ export default function ClientDashboard() {
         isOpen={isSubmitModalOpen}
         onClose={() => setIsSubmitModalOpen(false)}
         onSuccess={() => {
-          showToast('Project submitted to Admin Review Queue with verified S3 documents.');
+          showToast('Project submitted to Admin Review Queue with verified documents.');
           void loadClientProjects();
           void loadOverview();
         }}

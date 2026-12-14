@@ -198,7 +198,7 @@ export default function DocumentsPage({ initialFolder = null }: DocumentsPagePro
       {
         id: 'ALL_DOCUMENTS',
         title: 'All Company Documents',
-        subtitle: 'Complete S3 library of project drawings, specs & deliverables',
+        subtitle: 'Complete library of project drawings, specs & deliverables',
         countLabel: `${allDocs.length} file${allDocs.length === 1 ? '' : 's'}`,
         icon: FolderOpen,
         tabGradient: 'from-blue-600 to-indigo-500',
@@ -303,7 +303,7 @@ export default function DocumentsPage({ initialFolder = null }: DocumentsPagePro
               {activeFolderLabel || 'Documents & Learning Center'}
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Unified file-explorer hub for S3 project documents, drawings, SOPs, and engineering learning resources.
+              Unified file-explorer hub for project documents, drawings, SOPs, and engineering learning resources.
             </p>
           </div>
 

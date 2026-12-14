@@ -330,7 +330,7 @@ export default function CanvasPdfViewer({
         <div className="font-mono truncate">
           {drawing ? (
             <>
-              S3 Path: <span className="text-emerald-300">{drawing.s3_key}</span>
+              File Path: <span className="text-emerald-300">{drawing.s3_key}</span>
             </>
           ) : (
             <span>Awaiting drawing upload</span>

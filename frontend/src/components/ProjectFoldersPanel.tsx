@@ -42,7 +42,7 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
       const created = await projectFolderAPI.create(projectId, { name: trimmed });
       setNewFolderName('');
       setSelectedFolder(created);
-      onNotify(`Created S3 folder "${created.name}" (${created.s3_prefix})`);
+      onNotify(`Created folder "${created.name}".`);
       await loadFolders();
     } catch (err: any) {
       onNotify(err?.message || 'Could not create folder.');
@@ -77,9 +77,9 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
           headers: { 'Content-Type': file.type || 'application/octet-stream' },
           body: file,
         });
-        if (!uploaded.ok) throw new Error(`S3 upload failed (${uploaded.status})`);
+        if (!uploaded.ok) throw new Error(`Upload failed (${uploaded.status})`);
       }
-      onNotify(`Uploaded "${file.name}" to S3 under ${presigned.s3_key}.`);
+      onNotify(`Uploaded "${file.name}".`);
     } catch (err: any) {
       onNotify(err?.message || 'Folder upload failed.');
     } finally {
@@ -94,7 +94,7 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
         <div className="flex items-center gap-2">
           <Cloud className="w-4 h-4 text-[#36c9c0]" />
           <div>
-            <div className="font-bold text-white">S3 Project Folders ({folders.length})</div>
+            <div className="font-bold text-white">Project Folders ({folders.length})</div>
             <div className="text-[11px] text-[#8c8d9e]">
               Persistent database folders mapped to <span className="font-mono">{'{client}-{project}/{folder_name}/'}</span>
             </div>
@@ -123,7 +123,7 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
       <div className="p-4 space-y-3">
         {folders.length === 0 ? (
           <div className="text-center py-6 text-[#8c8d9e]">
-            No custom S3 folders created yet. Create a folder above to generate its S3 prefix.
+            No custom folders created yet. Create a folder above to organize your files.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -185,7 +185,7 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
                 className="px-3 py-1.5 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#081510] font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>{uploading ? 'Uploading to S3...' : `Upload to "${selectedFolder.name}"`}</span>
+                <span>{uploading ? 'Uploading...' : `Upload to "${selectedFolder.name}"`}</span>
               </button>
             </div>
           </div>
