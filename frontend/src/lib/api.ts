@@ -4187,6 +4187,10 @@ export interface TeamChatUser {
   name: string;
   email: string;
   role: string;
+  designation?: string | null;
+  avatar_url?: string | null;
+  last_seen?: string | null;
+  is_online?: boolean;
   thread_id: string;
 }
 
@@ -4196,6 +4200,10 @@ export interface TeamChatThread {
   peer_user_id?: string;
   name: string;
   subtitle?: string;
+  designation?: string | null;
+  avatar_url?: string | null;
+  last_seen?: string | null;
+  is_online?: boolean;
   last_message?: string | null;
   last_message_at?: string | null;
   message_count: number;
@@ -4208,6 +4216,14 @@ export interface TeamChatMessage {
   sender_role: string;
   receiver_id?: string | null;
   group_id?: string | null;
+  message: string;
+  created_at?: string | null;
+}
+
+export interface TeamChatSearchHit {
+  id: string;
+  thread_id: string;
+  sender_name: string;
   message: string;
   created_at?: string | null;
 }
@@ -4229,6 +4245,15 @@ export const teamChatAPI = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  createGroup: (payload: { name: string; description?: string; member_ids?: string[] }) =>
+    apiFetch<TeamChatThread>('/chat/groups', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  searchMessages: (q: string) =>
+    apiFetch<{ items: TeamChatSearchHit[]; total: number }>(
+      `/chat/search?q=${encodeURIComponent(q)}`
+    ),
   listUsers: () =>
     apiFetch<{ items: TeamChatUser[]; total: number }>('/chat/users'),
 };
