@@ -7,8 +7,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/quade-backend
-  FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/quade-frontend
+  BACKEND_IMAGE: ghcr.io/karnesh-permakani/quade-backend
+  FRONTEND_IMAGE: ghcr.io/karnesh-permakani/quade-frontend
 
 jobs:
   # ============================================================================
