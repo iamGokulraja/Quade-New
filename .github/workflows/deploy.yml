@@ -122,7 +122,21 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Check production SSH configuration
+        id: check_ssh
+        env:
+          PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          if [ -n "$PROD_SSH_HOST" ] && [ -n "$PROD_SSH_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping SSH deploy: PROD_SSH_HOST / PROD_SSH_KEY secrets are not configured yet."
+          fi
+
       - name: SSH Deploy via Docker Compose
+        if: steps.check_ssh.outputs.configured == 'true'
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.PROD_SSH_HOST }}
