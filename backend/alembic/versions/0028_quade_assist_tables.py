@@ -5,7 +5,7 @@ Revises: 0027_qc_formula_settings
 Create Date: 2026-12-12
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,7 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    existing = set(inspector.get_table_names())
+    existing = set() if context.is_offline_mode() else set(sa.inspect(bind).get_table_names())
 
     if "assistant_conversations" not in existing:
         op.create_table(
@@ -65,6 +64,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if context.is_offline_mode():
+        op.drop_table("assistant_documents")
+        op.drop_table("assistant_messages")
+        op.drop_table("assistant_conversations")
+        return
     inspector = sa.inspect(bind)
     existing = set(inspector.get_table_names())
     if "assistant_documents" in existing:

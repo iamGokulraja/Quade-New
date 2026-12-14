@@ -5,7 +5,7 @@ Revises: 0024_public_holidays_table
 Create Date: 2026-12-12
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,7 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    cols = {c["name"] for c in inspector.get_columns("users")}
+    cols = set() if context.is_offline_mode() else {c["name"] for c in sa.inspect(bind).get_columns("users")}
 
     additions = [
         ("date_of_birth", sa.String(length=32)),

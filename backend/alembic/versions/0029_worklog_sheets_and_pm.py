@@ -5,7 +5,7 @@ Revises: 0028_quade_assist_tables
 Create Date: 2026-12-12
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,7 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    existing = set(inspector.get_table_names())
+    existing = set() if context.is_offline_mode() else set(sa.inspect(bind).get_table_names())
 
     if "worklog_plans" not in existing:
         op.create_table(
@@ -62,6 +61,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if context.is_offline_mode():
+        op.drop_table("pm_worklog_entries")
+        op.drop_table("worklog_plans")
+        return
     inspector = sa.inspect(bind)
     existing = set(inspector.get_table_names())
     if "pm_worklog_entries" in existing:

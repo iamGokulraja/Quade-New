@@ -5,7 +5,7 @@ Revises: 0026_kpi_settings_table
 Create Date: 2026-12-12
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,8 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    if "qc_formula_settings" in inspector.get_table_names():
+    inspector = None if context.is_offline_mode() else sa.inspect(bind)
+    if inspector is not None and "qc_formula_settings" in inspector.get_table_names():
         return
 
     op.create_table(
@@ -58,6 +58,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if context.is_offline_mode():
+        op.drop_table("qc_formula_settings")
+        return
     inspector = sa.inspect(bind)
     if "qc_formula_settings" not in inspector.get_table_names():
         return

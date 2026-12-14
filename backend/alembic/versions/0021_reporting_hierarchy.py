@@ -5,7 +5,7 @@ Revises: 0020_user_profile_fields
 Create Date: 2026-12-11
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,8 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    cols = {c["name"] for c in inspector.get_columns("users")}
+    offline = context.is_offline_mode()
+    cols = set() if offline else {c["name"] for c in sa.inspect(bind).get_columns("users")}
 
     if "manager_id" not in cols:
         if bind.dialect.name == "sqlite":

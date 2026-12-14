@@ -5,7 +5,7 @@ Revises: 0014_production_upgrade
 Create Date: 2026-11-26 11:40:00
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,9 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    existing = set(inspector.get_table_names())
+    offline = context.is_offline_mode()
+    inspector = None if offline else sa.inspect(bind)
+    existing = set() if offline else set(inspector.get_table_names())
 
     if "project_rooms" not in existing:
         op.create_table(
@@ -281,6 +282,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    if context.is_offline_mode():
+        return
     inspector = sa.inspect(bind)
     existing = set(inspector.get_table_names())
 

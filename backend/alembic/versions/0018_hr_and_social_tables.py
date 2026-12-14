@@ -5,7 +5,7 @@ Revises: 0017_phase1_multitenancy_audit
 Create Date: 2026-12-10 16:55:00
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,9 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    tables = set(inspector.get_table_names())
+    offline = context.is_offline_mode()
+    inspector = None if offline else sa.inspect(bind)
+    tables = set() if offline else set(inspector.get_table_names())
 
     # 1. Ensure 'HR' exists in PostgreSQL userrole enum (idempotent)
     if bind.dialect.name == "postgresql":

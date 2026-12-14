@@ -5,7 +5,7 @@ Revises: 0022_org_teams_table
 Create Date: 2026-12-11
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,11 +17,12 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    tables = set(inspector.get_table_names())
+    offline = context.is_offline_mode()
+    inspector = None if offline else sa.inspect(bind)
+    tables = {"spotlight_posts"} if offline else set(inspector.get_table_names())
 
     if "spotlight_posts" in tables:
-        cols = {c["name"] for c in inspector.get_columns("spotlight_posts")}
+        cols = set() if offline else {c["name"] for c in inspector.get_columns("spotlight_posts")}
         if "image_urls" not in cols:
             op.add_column("spotlight_posts", sa.Column("image_urls", sa.Text(), nullable=True))
         if "updated_at" not in cols:

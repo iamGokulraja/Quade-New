@@ -5,7 +5,7 @@ Revises: 0019_team_messages_table
 Create Date: 2026-12-10
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,7 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    cols = {c["name"] for c in inspector.get_columns("users")}
+    cols = set() if context.is_offline_mode() else {c["name"] for c in sa.inspect(bind).get_columns("users")}
 
     if "bio" not in cols:
         op.add_column("users", sa.Column("bio", sa.Text(), nullable=True))

@@ -5,7 +5,7 @@ Revises: 0015_client_portal_workflow
 Create Date: 2026-11-26 22:05:00
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 
@@ -18,8 +18,8 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    cols = {c["name"] for c in inspector.get_columns("ai_knowledge_chunks")}
+    inspector = None if context.is_offline_mode() else sa.inspect(bind)
+    cols = set() if context.is_offline_mode() else {c["name"] for c in inspector.get_columns("ai_knowledge_chunks")}
 
     if bind.dialect.name == "postgresql":
         op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
@@ -33,6 +33,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Keep the PostgreSQL `vector` extension intact because it may be shared across databases.
     bind = op.get_bind()
+    if context.is_offline_mode():
+        op.drop_column("ai_knowledge_chunks", "embedding_vector")
+        return
     inspector = sa.inspect(bind)
     cols = {c["name"] for c in inspector.get_columns("ai_knowledge_chunks")}
     if "embedding_vector" in cols:

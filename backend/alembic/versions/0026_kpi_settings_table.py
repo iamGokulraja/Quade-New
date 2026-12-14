@@ -5,7 +5,7 @@ Revises: 0025_user_profile_ext
 Create Date: 2026-12-12
 """
 
-from alembic import op
+from alembic import op, context
 import sqlalchemy as sa
 
 
@@ -17,8 +17,7 @@ depends_on = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
-    existing = set(inspector.get_table_names())
+    existing = set() if context.is_offline_mode() else set(sa.inspect(bind).get_table_names())
 
     if "kpi_settings" not in existing:
         op.create_table(
