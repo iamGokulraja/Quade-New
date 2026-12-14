@@ -1,5 +1,5 @@
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 import logging
 
@@ -176,5 +176,5 @@ class ReviewPipeline:
             all_conditions=all_conditions,
             condition_summary=condition_summary,
             summary=summary,
-            generated_at=datetime.utcnow().isoformat() + "Z"
+            generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         )

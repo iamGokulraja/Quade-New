@@ -452,8 +452,15 @@ async def get_work_order_full_details(
         except Exception:
             pass
 
+    from app.api.v1.endpoints.hr_worklogs import has_submitted_morning_plan_today
+
+    can_start_work = has_submitted_morning_plan_today(db, current_user)
+    wo_serialized = serialize_work_order(wo, [], users_map, project, breakdowns)
+    wo_serialized["can_start_work"] = can_start_work
+
     return {
-        "work_order": serialize_work_order(wo, [], users_map, project, breakdowns),
+        "can_start_work": can_start_work,
+        "work_order": wo_serialized,
         "project": {
             "id": project.id if project else wo.project_id,
             "project_number": project.project_number if project else "",
@@ -968,6 +975,9 @@ async def start_work_order_timer(
 
     if not _can_engineer_access_wo(current_user, wo):
         raise HTTPException(status_code=403, detail="Cannot start timer on an unassigned work order.")
+
+    from app.api.v1.endpoints.hr_worklogs import require_morning_plan_for_work
+    require_morning_plan_for_work(db, current_user)
 
     # Auto-stop any existing running timer for this user (only one active timer at a time)
     existing_running = (

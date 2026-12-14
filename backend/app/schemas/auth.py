@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from app.models.user import UserRole
 from app.schemas.user import UserResponse
@@ -48,8 +48,15 @@ class GoogleOAuthRequest(BaseModel):
     role: Optional[UserRole] = UserRole.USER
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=4, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: Optional[str] = None
     token_type: str = "bearer"
+    roles: List[str] = []
+    must_change_password: bool = False
     user: UserResponse

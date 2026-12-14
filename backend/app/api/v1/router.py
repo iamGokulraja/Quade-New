@@ -29,6 +29,19 @@ from app.api.v1.endpoints import (
     qc_automation,
     analytics,
     engagement,
+    hr_attendance,
+    hr_leave,
+    hr_worklogs,
+    hr_kpi,
+    social,
+    team_connect,
+    chat_calls,
+    search,
+    notifications,
+    hr_reports,
+    hierarchy,
+    calendar,
+    quade_assist,
 )
 
 api_router = APIRouter()
@@ -62,3 +75,16 @@ api_router.include_router(dashboard.router, prefix="/dashboard", tags=["Role-Spe
 api_router.include_router(qc_automation.router, prefix="", tags=["QC Automation (S3 + R1-R6/B1)"])
 api_router.include_router(analytics.router, prefix="/analytics", tags=["Phase 7 Executive Analytics"])
 api_router.include_router(engagement.router, prefix="", tags=["Phase 9 Engagement & Integrations"])
+api_router.include_router(hr_attendance.router, prefix="", tags=["HR Attendance"])
+api_router.include_router(hr_leave.router, prefix="", tags=["HR Leave Management"])
+api_router.include_router(hr_worklogs.router, prefix="", tags=["HR Daily Worklogs"])
+api_router.include_router(hr_kpi.router, prefix="", tags=["HR 5-Component KPI Engine"])
+api_router.include_router(social.router, prefix="", tags=["Social Collaboration (Spotlight & Moments)"])
+api_router.include_router(team_connect.router, prefix="", tags=["Team Connect Chat"])
+api_router.include_router(chat_calls.router, prefix="", tags=["Team Connect Audio/Video Calls"])
+api_router.include_router(search.router, prefix="", tags=["Global Search"])
+api_router.include_router(notifications.router, prefix="", tags=["Unified Notifications"])
+api_router.include_router(hr_reports.router, prefix="", tags=["HR Reports & CSV Exports"])
+api_router.include_router(hierarchy.router, prefix="", tags=["Reporting Hierarchy (Admin & HR)"])
+api_router.include_router(calendar.router, prefix="", tags=["Unified Calendar"])
+api_router.include_router(quade_assist.router, prefix="/assistant", tags=["QUADE AI Assistant"])

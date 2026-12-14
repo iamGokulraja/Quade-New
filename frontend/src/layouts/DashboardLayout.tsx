@@ -6,25 +6,32 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  Calendar,
+  Camera,
   CheckCheck,
   ClipboardCheck,
   Clock,
   Cpu,
+  FileText,
   FolderKanban,
   History,
   LayoutDashboard,
   ListChecks,
   LogOut,
+  MessageSquare,
   Moon,
   Search,
   Shield,
+  SlidersHorizontal,
+  Sparkles,
   User as UserIcon,
   Users,
   Wrench,
 } from 'lucide-react';
-import { authAPI, dailyLogAPI, notificationAPI, tokenManager } from '../lib/api';
+import { authAPI, dailyLogAPI, notificationAPI, tokenManager, unifiedNotificationsAPI } from '../lib/api';
 import CommandPaletteModal from '../components/CommandPaletteModal';
 import { EodCheckOutModal, MorningCheckInModal } from '../components/DailyLogModals';
+import HRPortalLayout from './HRPortalLayout';
 
 interface NavItem {
   label: string;
@@ -40,8 +47,52 @@ function normalizeRoleKey(raw?: string | null): string {
   return key || 'admin';
 }
 
+function getCollaborationNavForRole(rawRole?: string | null): NavItem[] {
+  const isClient = normalizeRoleKey(rawRole) === 'client';
+  const isInternal = !isClient;
+
+  const items: NavItem[] = [];
+  if (isInternal) {
+    items.push({
+      label: 'My Moments',
+      to: '/dashboard/collaboration/moments',
+      icon: Camera,
+      matchPaths: ['/dashboard/collaboration/moments'],
+    });
+  }
+  items.push({
+    label: 'Spotlight',
+    to: '/dashboard/collaboration/spotlight',
+    icon: Sparkles,
+    matchPaths: ['/dashboard/collaboration/spotlight'],
+  });
+  if (isInternal) {
+    items.push(
+      {
+        label: 'Team Connect',
+        to: '/dashboard/collaboration/team-connect',
+        icon: MessageSquare,
+        matchPaths: ['/dashboard/collaboration/team-connect'],
+      },
+      {
+        label: 'Learning Center',
+        to: '/dashboard/learning',
+        icon: BookOpen,
+        matchPaths: ['/dashboard/learning'],
+      }
+    );
+  }
+  return items;
+}
+
 function getNavigationForRole(rawRole?: string | null): NavItem[] {
   const role = normalizeRoleKey(rawRole);
+
+  if (role === 'client') {
+    return [
+      { label: 'My Projects', to: '/dashboard/client', icon: FolderKanban, matchPaths: ['/dashboard/client'] },
+    ];
+  }
 
   if (role === 'product_engineer' || role === 'team_lead' || role === 'project_manager') {
     const items: NavItem[] = [
@@ -49,7 +100,11 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'Projects', to: '/dashboard/product-engineer?tab=projects', icon: FolderKanban },
       { label: 'Work Orders', to: '/dashboard/product-engineer?tab=work-orders', icon: ListChecks },
       { label: 'Review Queue', to: '/dashboard/product-engineer?tab=review-queue', icon: ClipboardCheck },
-      { label: 'KPI & Performance', to: '/dashboard/product-engineer?tab=kpi', icon: Award },
+      { label: 'KPI & Performance', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
+      { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
+      { label: 'Leave', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
+      { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
+      { label: 'Worklogs', to: '/dashboard/hr/worklogs', icon: ListChecks, matchPaths: ['/dashboard/hr/worklogs'] },
     ];
     if (role === 'product_engineer') {
       items.push({
@@ -59,16 +114,35 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
         matchPaths: ['/dashboard/admin/analytics'],
       });
     }
-    items.push({ label: 'Learning Center', to: '/dashboard/employee?tab=learning', icon: BookOpen });
     return items;
   }
 
   if (role === 'engineer') {
     return [
       { label: 'Overview', to: '/dashboard/engineer', icon: LayoutDashboard, matchPaths: ['/dashboard/engineer'] },
+      { label: 'My Day (WBS)', to: '/dashboard/engineer?tab=my_day', icon: Clock },
       { label: 'Projects', to: '/dashboard/engineer?tab=projects', icon: FolderKanban },
       { label: 'My Work Orders', to: '/dashboard/engineer?tab=work-orders', icon: Wrench },
-      { label: 'Learning Center', to: '/dashboard/employee?tab=learning', icon: BookOpen },
+      { label: 'My Questions', to: '/dashboard/engineer?tab=questions', icon: MessageSquare },
+      { label: 'AI Platform', to: '/dashboard/engineer?tab=ai_platform', icon: Cpu },
+      { label: 'My Attendance', to: '/dashboard/employee/attendance', icon: Clock, matchPaths: ['/dashboard/employee/attendance', '/dashboard/hr/attendance'] },
+      { label: 'My Leave', to: '/dashboard/employee/leave', icon: Calendar, matchPaths: ['/dashboard/employee/leave', '/dashboard/hr/leave'] },
+      { label: 'My Worklogs', to: '/dashboard/employee/worklogs', icon: ListChecks, matchPaths: ['/dashboard/employee/worklogs', '/dashboard/hr/worklogs'] },
+      { label: 'My KPI', to: '/dashboard/employee/kpi', icon: Award, matchPaths: ['/dashboard/employee/kpi', '/dashboard/hr/kpi'] },
+      { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
+      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+    ];
+  }
+
+  if (role === 'user' || role === 'field' || role === 'sales' || role === 'finance') {
+    return [
+      { label: 'My Workspace', to: '/dashboard/employee', icon: LayoutDashboard, matchPaths: ['/dashboard/employee'] },
+      { label: 'My Attendance', to: '/dashboard/employee/attendance', icon: Clock, matchPaths: ['/dashboard/employee/attendance'] },
+      { label: 'My Leave', to: '/dashboard/employee/leave', icon: Calendar, matchPaths: ['/dashboard/employee/leave'] },
+      { label: 'My Worklogs', to: '/dashboard/employee/worklogs', icon: ListChecks, matchPaths: ['/dashboard/employee/worklogs'] },
+      { label: 'My KPI', to: '/dashboard/employee/kpi', icon: Award, matchPaths: ['/dashboard/employee/kpi'] },
+      { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
+      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
     ];
   }
 
@@ -76,23 +150,44 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
     return [
       { label: 'Overview', to: '/dashboard/qc', icon: LayoutDashboard, matchPaths: ['/dashboard/qc'] },
       { label: 'Projects', to: '/dashboard/qc?tab=projects', icon: FolderKanban },
-      { label: 'QC Queue', to: '/dashboard/qc?tab=queue', icon: ClipboardCheck },
+      { label: 'QC Review', to: '/dashboard/qc?tab=queue', icon: ClipboardCheck },
       { label: 'QC Automation', to: '/dashboard/qc?tab=automation', icon: Cpu },
-      { label: 'My History', to: '/dashboard/qc?tab=history', icon: History },
-      { label: 'Learning Center', to: '/dashboard/employee?tab=learning', icon: BookOpen },
+      { label: 'QC Reports', to: '/dashboard/qc?tab=history', icon: History },
+      { label: 'Formula Settings', to: '/dashboard/qc/formula-settings', icon: SlidersHorizontal, matchPaths: ['/dashboard/qc/formula-settings'] },
+      { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+      { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
+      { label: 'Leave', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
+      { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
+      { label: 'My KPI', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
     ];
   }
 
-  // ADMIN — Original clean flat navigation + Analytics, KPI & Learning Center
+  if (role === 'hr') {
+    return [
+      { label: 'HR Dashboard', to: '/dashboard/hr', icon: LayoutDashboard, matchPaths: ['/dashboard/hr'] },
+      { label: 'People & Onboarding', to: '/dashboard/hr/people', icon: Users, matchPaths: ['/dashboard/hr/people'] },
+      { label: 'Org Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
+      { label: 'Leave Approvals', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
+      { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
+      { label: 'KPI Settings', to: '/dashboard/hr/kpi-settings', icon: Cpu, matchPaths: ['/dashboard/hr/kpi-settings'] },
+      { label: 'Reporting Hierarchy', to: '/dashboard/hr/hierarchy', icon: FolderKanban, matchPaths: ['/dashboard/hr/hierarchy'] },
+      { label: 'HR Reports', to: '/dashboard/hr/reports', icon: BarChart3, matchPaths: ['/dashboard/hr/reports'] },
+      { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
+    ];
+  }
+
+  // ADMIN — Project Operations + KPI Monitoring & Settings
   return [
     { label: 'Overview', to: '/dashboard/admin', icon: LayoutDashboard, matchPaths: ['/dashboard/admin'] },
     { label: 'Analytics', to: '/dashboard/admin/analytics', icon: BarChart3, matchPaths: ['/dashboard/admin/analytics'] },
-    { label: 'KPI & Performance', to: '/dashboard/admin?view=kpi', icon: Award },
     { label: 'Projects', to: '/dashboard/admin?view=projects', icon: FolderKanban },
     { label: 'Work Orders', to: '/dashboard/admin?view=work-orders', icon: ListChecks },
     { label: 'Team Management', to: '/dashboard/admin?view=team', icon: Users },
-    { label: 'Review Queue', to: '/dashboard/admin?view=review-queue', icon: ClipboardCheck },
-    { label: 'Learning Center', to: '/dashboard/employee?tab=learning', icon: BookOpen },
+    { label: 'KPI Monitoring', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
+    { label: 'KPI Settings', to: '/dashboard/hr/kpi-settings', icon: Cpu, matchPaths: ['/dashboard/hr/kpi-settings'] },
+    { label: 'Reporting Hierarchy', to: '/dashboard/hr/hierarchy', icon: FolderKanban, matchPaths: ['/dashboard/hr/hierarchy'] },
+    { label: 'Documents', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents'] },
+    { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
   ];
 }
 
@@ -102,7 +197,11 @@ const ROUTE_TITLES: Record<string, string> = {
   '/dashboard/product-engineer': 'Product Engineer Command Center',
   '/dashboard/engineer': 'Engineering Workspace',
   '/dashboard/qc': 'QC Review Center',
+  '/dashboard/qc/formula-settings': 'QC Formula Settings',
   '/dashboard/employee': 'Employee Workspace',
+  '/dashboard/documents': 'Documents Center',
+  '/dashboard/hr/teams': 'Organization Teams',
+  '/dashboard/learning': 'Learning Center',
   '/dashboard/client': 'Client Portal',
 };
 
@@ -141,19 +240,25 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     retry: false,
   });
 
-  const { data: unreadCountData } = useQuery({
-    queryKey: ['notifications', 'unread-count'],
-    queryFn: () => notificationAPI.unreadCount(),
-    staleTime: 4000,
-    refetchInterval: 5000,
+  const { data: unifiedNotifs } = useQuery({
+    queryKey: ['notifications', 'unified'],
+    queryFn: () => unifiedNotificationsAPI.get(false, 30),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
-  const { data: notifications = [] } = useQuery({
+  const unreadCountData = unifiedNotifs
+    ? { unread: unifiedNotifs.unread_count, unread_count: unifiedNotifs.unread_count }
+    : undefined;
+
+  const { data: fallbackNotifications = [] } = useQuery({
     queryKey: ['notifications', 'list'],
     queryFn: () => notificationAPI.list(false),
-    enabled: notifOpen,
-    staleTime: 5000,
+    enabled: notifOpen && !unifiedNotifs,
+    staleTime: 10_000,
   });
+
+  const notifications = unifiedNotifs?.items ?? fallbackNotifications;
 
   // Real-time WebSocket subscription for instant QC rejection / assignment notifications
   React.useEffect(() => {
@@ -164,7 +269,7 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     try {
       ws = new WebSocket(`${wsProto}//${wsHost}/api/v1/ws/user_${me.id}`);
       ws.onmessage = () => {
-        void queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] });
+        void queryClient.invalidateQueries({ queryKey: ['notifications', 'unified'] });
         void queryClient.invalidateQueries({ queryKey: ['notifications', 'list'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard', 'engineer'] });
         void queryClient.invalidateQueries({ queryKey: ['engineer', 'work-orders'] });
@@ -217,7 +322,7 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     try {
       await notificationAPI.markAllRead();
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications', 'unified'] }),
         queryClient.invalidateQueries({ queryKey: ['notifications', 'list'] }),
       ]);
     } catch {
@@ -229,7 +334,7 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     try {
       await notificationAPI.markRead(id);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications', 'unified'] }),
         queryClient.invalidateQueries({ queryKey: ['notifications', 'list'] }),
       ]);
     } catch {
@@ -255,6 +360,46 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
     ? new Date(todayLog.check_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
 
+  // Separate standalone HR Portal dashboard format for the HR role
+  if (normalizedRole === 'hr') {
+    return (
+      <HRPortalLayout
+        resolvedTitle={resolvedTitle}
+        displayName={displayName}
+        displayEmail={displayEmail}
+        initials={initials}
+        activeRole={activeRole}
+        unreadCount={unreadCount}
+        notifications={notifications}
+        notifOpen={notifOpen}
+        setNotifOpen={setNotifOpen}
+        userMenuOpen={userMenuOpen}
+        setUserMenuOpen={setUserMenuOpen}
+        cmdOpen={cmdOpen}
+        setCmdOpen={setCmdOpen}
+        checkOutOpen={checkOutOpen}
+        setCheckOutOpen={setCheckOutOpen}
+        todayLog={todayLog}
+        checkInTimeFormatted={checkInTimeFormatted}
+        shouldPromptCheckIn={shouldPromptCheckIn}
+        onOpenCheckIn={() => setCheckInDismissed(false)}
+        onDismissCheckIn={() => setCheckInDismissed(true)}
+        onCheckInSuccess={() => {
+          setCheckInDismissed(true);
+          void queryClient.invalidateQueries({ queryKey: ['employee', 'daily-log', 'today'] });
+        }}
+        onCheckOutSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ['employee', 'daily-log', 'today'] });
+        }}
+        onMarkAllRead={handleMarkAllRead}
+        onMarkOneRead={handleMarkOneRead}
+        onLogout={handleLogout}
+      >
+        {children}
+      </HRPortalLayout>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#101116] text-slate-100 font-sans flex">
       {/* Fixed 248px Sidebar (Original Design) */}
@@ -275,6 +420,28 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
 
         <nav className="flex-1 py-4 space-y-0.5 overflow-y-auto" aria-label="Primary Navigation">
           {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isNavItemActive(item);
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/60 ${
+                  active
+                    ? 'bg-indigo-500/10 text-indigo-400 border-r-2 border-indigo-500'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+
+          <div className="pt-4 pb-1.5 px-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Collaboration
+          </div>
+          {getCollaborationNavForRole(activeRole).map((item) => {
             const Icon = item.icon;
             const active = isNavItemActive(item);
             return (
@@ -368,22 +535,6 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                 Ctrl+K
               </kbd>
             </button>
-
-            {/* EOD Check-Out Button */}
-            {isInternalEmployee && (
-              <button
-                type="button"
-                onClick={() => setCheckOutOpen(true)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors ${
-                  todayLog?.status === 'Completed'
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                    : 'bg-[#101116] border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
-                }`}
-              >
-                <Moon className="w-3.5 h-3.5" />
-                <span>{todayLog?.status === 'Completed' ? 'Checked Out' : 'Check Out'}</span>
-              </button>
-            )}
 
             {/* Notification Bell */}
             <div className="relative">
@@ -498,8 +649,16 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                     onClick={() => setUserMenuOpen(false)}
                     className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/60 hover:text-white"
                   >
-                    <UserIcon className="w-3.5 h-3.5" />
+                    <LayoutDashboard className="w-3.5 h-3.5" />
                     My Dashboard
+                  </Link>
+                  <Link
+                    to="/dashboard/profile"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/60 hover:text-white"
+                  >
+                    <UserIcon className="w-3.5 h-3.5" />
+                    My Profile
                   </Link>
                   <button
                     type="button"

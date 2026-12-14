@@ -96,7 +96,7 @@ def test_alembic_upgrade_downgrade_roundtrip():
     # 1. Upgrade from empty database to head
     _run_alembic(["upgrade", "head"], db_url)
     current_out = _run_alembic(["current"], db_url)
-    assert "0017_phase1_multitenancy_audit" in current_out
+    assert "(head)" in current_out
 
     engine = sa.create_engine(db_url)
     inspector = sa.inspect(engine)

@@ -691,7 +691,8 @@ def _resolve_llm_candidates() -> List[Tuple[str, str, str, str]]:
             if neon_ai_base.endswith("/chat/completions")
             else f"{neon_ai_base.rstrip('/')}/chat/completions"
         )
-        candidates.append((neon_endpoint, neon_ai_token, primary_model, "neon_ai_gateway"))
+        neon_model = (os.getenv("NEON_AI_MODEL") or os.getenv("LLM_MODEL") or "gpt-4o-mini").strip()
+        candidates.append((neon_endpoint, neon_ai_token, neon_model, "neon_ai_gateway"))
 
     vllm_raw = os.getenv("VLLM_BASE_URL", "").strip()
     ollama_raw = os.getenv("OLLAMA_BASE_URL", "").strip()

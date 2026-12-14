@@ -145,7 +145,13 @@ def test_manual_work_order_creation_engineer_kanban_timer_and_qc_flow(client, db
     board_data = eng_board.json()
     assert any(item["id"] == wo_id for item in board_data["To Do"])
 
-    # 3. Engineer starts & stops the floating timer -> logs actual_hours & moves to In Progress
+    # 3. Engineer submits Morning Plan (Phase 13 gatekeeper), then starts & stops floating timer
+    mp_res = client.post(
+        "/api/v1/hr/worklogs/submit",
+        json={"morning_plan": "Model Main Lobby Reception desk elevations"},
+        headers=_auth(eng),
+    )
+    assert mp_res.status_code in (200, 201), mp_res.text
     start_res = client.post(
         "/api/v1/engineer/timer/start",
         json={"work_order_id": wo_id},
@@ -457,7 +463,7 @@ def test_manual_work_order_creation_engineer_kanban_timer_and_qc_flow(client, db
     )
     assert ask_res.status_code == 200
     ask_json = ask_res.json()
-    assert ask_json["model"] == "meta-llama/Llama-3.3-70B-Instruct"
+    assert ask_json["model"]  # active configured LLM model (Neon AI Gateway / vLLM / Groq / OpenAI)
     assert ask_json["embedding_model"] == "BAAI/bge-m3"
     assert len(ask_json["citations"]) >= 1
     log_id = ask_json["log_id"]

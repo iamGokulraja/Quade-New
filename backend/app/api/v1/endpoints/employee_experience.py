@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.admin_work_orders import _generate_wbs_breakdowns_for_wo
 from app.api.v1.endpoints.auth import get_current_user
+from app.dependencies.auth import require_internal_user
 from app.core.database import get_db
 from app.dependencies.auth import _normalize_role
 from app.models.employee import (
@@ -823,7 +824,7 @@ async def ask_quade_ai_assistant(
 
 @router.get("/learning/courses", response_model=List[LearningCourseResponse])
 async def list_learning_courses(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_internal_user),
     db: Session = Depends(get_db),
 ):
     """Return all Learning Center courses with the current employee's enrollment progress and any QC-linked Work Order."""
@@ -866,7 +867,7 @@ async def list_learning_courses(
 async def update_learning_course_progress(
     course_id: str,
     payload: CourseProgressUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_internal_user),
     db: Session = Depends(get_db),
 ):
     """Update watched progress (0..100%) on a training course and award achievement on completion."""
@@ -940,7 +941,7 @@ async def update_learning_course_progress(
 @router.post("/learning/assign", response_model=LearningCourseResponse)
 async def assign_training_course_to_engineer(
     payload: AssignTrainingPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_internal_user),
     db: Session = Depends(get_db),
 ):
     """Assign a specific training course to an Engineer (used by the QC Training Loop)."""

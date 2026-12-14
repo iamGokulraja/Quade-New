@@ -61,6 +61,20 @@ from app.models.project_workflow_ext import (
     ProjectUpdate,
     ProjectApprovalHistory,
 )
+from app.models.hr_social import (
+    AttendanceLog,
+    LeaveRequest,
+    DailyWorklog,
+    SpotlightPost,
+    SpotlightLike,
+    SpotlightComment,
+    Moment,
+    KpiScore,
+    TeamMessage,
+    OrgTeam,
+    PublicHoliday,
+    KpiSettings,
+)
 
 __all__ = [
     "Notification",

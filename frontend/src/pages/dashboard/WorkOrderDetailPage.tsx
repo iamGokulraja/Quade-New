@@ -82,6 +82,7 @@ export default function WorkOrderDetailPage() {
 
   const [project, setProject] = useState<ProjectRecord | null>(null);
   const [workOrder, setWorkOrder] = useState<WorkOrderRecord | null>(null);
+  const [canStartWork, setCanStartWork] = useState<boolean>(true);
   const [breakdowns, setBreakdowns] = useState<WorkOrderBreakdownItem[]>([]);
   const [drawings, setDrawings] = useState<WorkOrderDrawingDocument[]>([]);
   const [activeTimer, setActiveTimer] = useState<ActiveTimerSession | null>(null);
@@ -194,8 +195,9 @@ export default function WorkOrderDetailPage() {
     if (!projectId || !workOrderId) return;
     setLoading(true);
     try {
-      const [projRes, woList, bdList, dwgList, timerRes, notifRes, coursesRes] = await Promise.all([
+      const [projRes, woDetail, woList, bdList, dwgList, timerRes, notifRes, coursesRes] = await Promise.all([
         projectAPI.get(projectId).catch(() => null),
+        workOrderAPI.get(workOrderId).catch(() => null),
         workOrderAPI.list(projectId),
         workOrderAPI.listBreakdowns(workOrderId).catch(() => []),
         engineerWorkOrderAPI.listDrawings(workOrderId).catch(() => []),
@@ -211,8 +213,11 @@ export default function WorkOrderDetailPage() {
         .catch(() => {});
 
       setProject(projRes);
-      const found = woList.find((w) => w.id === workOrderId) || null;
+      const found = woDetail || woList.find((w) => w.id === workOrderId) || null;
       setWorkOrder(found);
+      if (woDetail && typeof woDetail.can_start_work === 'boolean') {
+        setCanStartWork(woDetail.can_start_work);
+      }
       if (found) {
         setQcSummaryNotes(found.qc_notes || '');
         setRejectSheetId(found.sheet_id || 'A-101');
@@ -987,10 +992,16 @@ export default function WorkOrderDetailPage() {
                               {canRunEngTimer && (
                                 <button
                                   type="button"
-                                  disabled={busyId === item.id}
+                                  disabled={busyId === item.id || (!isRunningHere && !canStartWork)}
                                   onClick={() => void handleToggleBreakdownTimer(item)}
-                                  title={isRunningHere ? 'Stop Timer' : 'Start Timer'}
-                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition ${
+                                  title={
+                                    isRunningHere
+                                      ? 'Stop Timer'
+                                      : !canStartWork
+                                      ? 'Submit Morning Plan first.'
+                                      : 'Start Timer'
+                                  }
+                                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold inline-flex items-center gap-1 transition disabled:opacity-40 disabled:cursor-not-allowed ${
                                     isRunningHere
                                       ? 'bg-[#ef4444] hover:bg-[#f87171] text-white'
                                       : 'bg-[#10b981]/15 hover:bg-[#10b981]/25 text-[#34d399] border border-[#10b981]/40'

@@ -33,6 +33,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ProjectBoardChatView,
+  WorkOrdersGanttView,
+  WorkOrdersKanbanView,
+} from '../../components/WorkOrdersMultiView';
+import {
   authAPI,
   projectAPI,
   workOrderAPI,
@@ -176,6 +181,7 @@ export default function ProjectWorkspace() {
   const drawingInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeTab = normalizeTabParam(searchParams.get('tab'));
+  const [woViewMode, setWoViewMode] = useState<'table' | 'kanban' | 'gantt' | 'chat'>('table');
   const focusedWorkOrderId = searchParams.get('workOrderId') || '';
   const focusedSheetId = searchParams.get('sheetId') || '';
 
@@ -1485,32 +1491,88 @@ export default function ProjectWorkspace() {
                     )}
                   </div>
 
-                  {/* Interactive Workflow Filter Bar */}
-                  <div className="px-4 py-2.5 bg-[#0b0d14] border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto">
-                    {[
-                      { id: 'all', label: 'All', count: statusCounts.all },
-                      { id: 'in_progress', label: 'In progress', count: statusCounts.in_progress },
-                      { id: 'ready_for_qc', label: 'Ready for QC', count: statusCounts.ready_for_qc },
-                      { id: 'approved', label: 'Approved', count: statusCounts.approved },
-                      { id: 'rejected', label: 'Rejected', count: statusCounts.rejected },
-                    ].map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setWoStatusFilter(f.id)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                          woStatusFilter === f.id
-                            ? 'bg-slate-800 text-white border border-slate-700'
-                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-                        }`}
-                      >
-                        <span>{f.label}</span>
-                        <span className="font-mono text-[11px] text-slate-500 tabular-nums">{f.count}</span>
-                      </button>
-                    ))}
+                  {/* Interactive Workflow Filter Bar + View Switcher (Table / Kanban / Gantt / Board Chat) */}
+                  <div className="px-4 py-2.5 bg-[#0b0d14] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 overflow-x-auto">
+                      {[
+                        { id: 'all', label: 'All', count: statusCounts.all },
+                        { id: 'in_progress', label: 'In progress', count: statusCounts.in_progress },
+                        { id: 'ready_for_qc', label: 'Ready for QC', count: statusCounts.ready_for_qc },
+                        { id: 'approved', label: 'Approved', count: statusCounts.approved },
+                        { id: 'rejected', label: 'Rejected', count: statusCounts.rejected },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setWoStatusFilter(f.id)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                            woStatusFilter === f.id
+                              ? 'bg-slate-800 text-white border border-slate-700'
+                              : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                          }`}
+                        >
+                          <span>{f.label}</span>
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">{f.count}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1 bg-[#141520] border border-[#25273a] rounded-md p-0.5 shrink-0">
+                      {(
+                        [
+                          { id: 'table', label: 'Table' },
+                          { id: 'kanban', label: 'Kanban' },
+                          { id: 'gantt', label: 'Gantt' },
+                          { id: 'chat', label: 'Board Chat' },
+                        ] as const
+                      ).map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setWoViewMode(v.id)}
+                          className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
+                            woViewMode === v.id
+                              ? 'bg-[#a98ae8] text-white'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {v.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
-                  {/* Clean, Zero-Clip Data Table */}
+                  {woViewMode === 'kanban' ? (
+                    <WorkOrdersKanbanView
+                      workOrders={filteredWos}
+                      canEditStatus={canManageWorkOrders || isEngineer}
+                      onOpenWorkOrder={(wo) =>
+                        navigate(`/projects/${project.id}/work-orders/${wo.id}`)
+                      }
+                      onMoveStatus={async (wo, nextStatus) => {
+                        try {
+                          await workOrderAPI.update(wo.id, { status: nextStatus });
+                          notify(`Moved ${wo.code || wo.wo_number} to ${nextStatus}.`);
+                          void queryClient.invalidateQueries({ queryKey: ['project-workspace', projectId] });
+                        } catch (err: any) {
+                          notify(err?.message || 'Could not update work order status.');
+                        }
+                      }}
+                    />
+                  ) : woViewMode === 'gantt' ? (
+                    <WorkOrdersGanttView
+                      workOrders={filteredWos}
+                      onOpenWorkOrder={(wo) =>
+                        navigate(`/projects/${project.id}/work-orders/${wo.id}`)
+                      }
+                    />
+                  ) : woViewMode === 'chat' ? (
+                    <ProjectBoardChatView
+                      projectId={project.id}
+                      projectName={project.name}
+                    />
+                  ) : (
+                  /* Clean, Zero-Clip Data Table */
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-[#101116] text-slate-400 font-medium border-b border-slate-800">
@@ -1675,6 +1737,7 @@ export default function ProjectWorkspace() {
                       </tbody>
                     </table>
                   </div>
+                  )}
                 </div>
                 );
               })()}

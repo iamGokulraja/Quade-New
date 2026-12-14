@@ -10,7 +10,8 @@ def _load_dotenv() -> None:
     """
     backend_dir = Path(__file__).resolve().parents[2]
     project_root = backend_dir.parent
-    for env_file in (project_root / ".env.local", backend_dir / ".env"):
+    # Load backend/.env first so explicit AWS S3 credentials & bucket win over Neon .env.local
+    for env_file in (backend_dir / ".env", project_root / ".env.local"):
         if not env_file.exists():
             continue
         for raw in env_file.read_text(encoding="utf-8").splitlines():
@@ -18,7 +19,11 @@ def _load_dotenv() -> None:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            k = key.strip()
+            # Never let Neon .env.local's AWS_ENDPOINT_URL_S3 hijack an explicit AWS S3 bucket
+            if k == "AWS_ENDPOINT_URL_S3" and os.environ.get("AWS_S3_BUCKET"):
+                continue
+            os.environ.setdefault(k, value.strip().strip('"').strip("'"))
 
 
 _load_dotenv()
@@ -81,11 +86,15 @@ class Settings(BaseModel):
     GOOGLE_CLIENT_ID: str = os.getenv("GOOGLE_CLIENT_ID", "")
     GOOGLE_CLIENT_SECRET: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
-    # Object storage (S3 primary; Neon Object Storage via AWS_ENDPOINT_URL_S3; MinIO locally via S3_ENDPOINT_URL)
+    # Object storage (AWS S3 primary; falls back to Neon Object Storage only when AWS_S3_BUCKET is unset)
     STORAGE_PROVIDER: str = os.getenv("STORAGE_PROVIDER", "s3")
-    S3_ENDPOINT_URL: str = os.getenv("S3_ENDPOINT_URL") or os.getenv("AWS_ENDPOINT_URL_S3", "")
-    S3_BUCKET: str = os.getenv("S3_BUCKET") or ("uploads" if os.getenv("AWS_ENDPOINT_URL_S3") else "quade-dev-files")
-    S3_REGION: str = os.getenv("S3_REGION") or os.getenv("AWS_REGION", "ap-south-1")
+    S3_ENDPOINT_URL: str = os.getenv("S3_ENDPOINT_URL") or (
+        "" if os.getenv("AWS_S3_BUCKET") else os.getenv("AWS_ENDPOINT_URL_S3", "")
+    )
+    S3_BUCKET: str = os.getenv("AWS_S3_BUCKET") or os.getenv("S3_BUCKET") or (
+        "uploads" if os.getenv("AWS_ENDPOINT_URL_S3") else "quade-dev-files"
+    )
+    S3_REGION: str = os.getenv("S3_REGION") or os.getenv("AWS_REGION", "eu-north-1")
     S3_ACCESS_KEY: str = os.getenv("S3_ACCESS_KEY") or os.getenv("AWS_ACCESS_KEY_ID", "")
     S3_SECRET_KEY: str = os.getenv("S3_SECRET_KEY") or os.getenv("AWS_SECRET_ACCESS_KEY", "")
     UPLOAD_MAX_BYTES: int = int(os.getenv("UPLOAD_MAX_BYTES", str(2 * 1024 ** 3)))
@@ -112,6 +121,11 @@ class Settings(BaseModel):
     BOX_CLIENT_SECRET: str = os.getenv("BOX_CLIENT_SECRET", "")
     BOX_ENTERPRISE_ID: str = os.getenv("BOX_ENTERPRISE_ID", "")
     BOX_REDIRECT_URI: str = os.getenv("BOX_REDIRECT_URI", "http://localhost:3000/dashboard/client")
+
+    # LiveKit Audio/Video Calls (Phase 11)
+    LIVEKIT_API_KEY: str = os.getenv("LIVEKIT_API_KEY", "")
+    LIVEKIT_API_SECRET: str = os.getenv("LIVEKIT_API_SECRET", "")
+    LIVEKIT_URL: str = os.getenv("LIVEKIT_URL", "ws://localhost:7880")
 
     # CORS (explicit origins only; no wildcards)
     BACKEND_CORS_ORIGINS: List[str] = (

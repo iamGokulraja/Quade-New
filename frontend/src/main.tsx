@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import App from './App'
+import '@livekit/components-styles'
 import './index.css'
 
 const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN || ''

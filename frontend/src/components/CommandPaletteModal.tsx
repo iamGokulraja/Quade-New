@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Command } from 'cmdk';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
   Award,
@@ -8,6 +9,7 @@ import {
   Calendar,
   ClipboardCheck,
   Cpu,
+  FileText,
   FolderKanban,
   LayoutDashboard,
   ListChecks,
@@ -18,6 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { globalSearchAPI } from '../lib/api';
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -33,6 +36,14 @@ export default function CommandPaletteModal({
   onOpenCheckOut,
 }: CommandPaletteModalProps) {
   const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+
+  const { data: searchResults, isFetching: searching } = useQuery({
+    queryKey: ['global-search', query.trim()],
+    queryFn: () => globalSearchAPI.search(query.trim()),
+    enabled: open && query.trim().length >= 2,
+    staleTime: 10_000,
+  });
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -66,12 +77,14 @@ export default function CommandPaletteModal({
         className="w-full max-w-xl bg-[#141520] border border-[#25273a] rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <Command className="w-full text-slate-200">
+        <Command shouldFilter={query.trim().length < 2} className="w-full text-slate-200">
           <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[#25273a] bg-[#1a1b26]">
             <Search className="w-4 h-4 text-[#a98ae8] shrink-0" />
             <Command.Input
               autoFocus
-              placeholder="Type a command, jump to a workspace, or ask QUADE AI..."
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Search projects, people, tasks, files — or jump to a workspace..."
               className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
@@ -84,10 +97,105 @@ export default function CommandPaletteModal({
             </button>
           </div>
 
-          <Command.List className="max-h-80 overflow-y-auto p-2 space-y-2">
+          <Command.List className="max-h-96 overflow-y-auto p-2 space-y-2">
             <Command.Empty className="py-8 text-center text-xs text-slate-500">
-              No matching commands found.
+              {searching ? 'Searching workspace...' : 'No matching results found.'}
             </Command.Empty>
+
+            {query.trim().length >= 2 && searchResults && (
+              <>
+                {searchResults.projects.length > 0 && (
+                  <Command.Group
+                    heading="Projects"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#a98ae8]"
+                  >
+                    {searchResults.projects.map((p) => (
+                      <Command.Item
+                        key={`proj-${p.id}`}
+                        value={`project ${p.project_number} ${p.name}`}
+                        onSelect={() => go(p.url)}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-slate-200 cursor-pointer aria-selected:bg-[#a98ae8]/15 aria-selected:text-[#a98ae8]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FolderKanban className="w-3.5 h-3.5 text-[#36c9c0] shrink-0" />
+                          <span className="font-mono text-[11px] text-slate-400">{p.project_number}</span>
+                          <span className="truncate">{p.name}</span>
+                        </div>
+                        <span className="text-[10px] uppercase text-slate-500 shrink-0">{p.status}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+
+                {searchResults.users.length > 0 && (
+                  <Command.Group
+                    heading="People"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#a98ae8]"
+                  >
+                    {searchResults.users.map((u) => (
+                      <Command.Item
+                        key={`user-${u.id}`}
+                        value={`user ${u.name} ${u.email}`}
+                        onSelect={() => go(u.url)}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-slate-200 cursor-pointer aria-selected:bg-[#a98ae8]/15 aria-selected:text-[#a98ae8]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Users className="w-3.5 h-3.5 text-[#a98ae8] shrink-0" />
+                          <span className="truncate">{u.name}</span>
+                          <span className="text-[11px] text-slate-500 truncate">{u.email}</span>
+                        </div>
+                        <span className="text-[10px] uppercase text-slate-500 shrink-0">{u.role}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+
+                {searchResults.tasks.length > 0 && (
+                  <Command.Group
+                    heading="Tasks & Work Orders"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#a98ae8]"
+                  >
+                    {searchResults.tasks.map((t) => (
+                      <Command.Item
+                        key={`task-${t.id}`}
+                        value={`task ${t.code} ${t.title}`}
+                        onSelect={() => go(t.url)}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-slate-200 cursor-pointer aria-selected:bg-[#a98ae8]/15 aria-selected:text-[#a98ae8]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ListChecks className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span className="font-mono text-[11px] text-slate-400">{t.code}</span>
+                          <span className="truncate">{t.title}</span>
+                        </div>
+                        <span className="text-[10px] uppercase text-slate-500 shrink-0">{t.status}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+
+                {searchResults.files.length > 0 && (
+                  <Command.Group
+                    heading="Files"
+                    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[10px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[#a98ae8]"
+                  >
+                    {searchResults.files.map((f) => (
+                      <Command.Item
+                        key={`file-${f.id}`}
+                        value={`file ${f.file_name} ${f.sheet_id || ''}`}
+                        onSelect={() => go(f.url)}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-md text-xs text-slate-200 cursor-pointer aria-selected:bg-[#a98ae8]/15 aria-selected:text-[#a98ae8]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                          <span className="truncate">{f.file_name}</span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-500 shrink-0">{f.folder_type}</span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+              </>
+            )}
 
             <Command.Group
               heading="Navigation"

@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime, timezone
 import enum
-from sqlalchemy import Column, String, Boolean, DateTime, Enum, Integer
+from sqlalchemy import Column, String, Boolean, DateTime, Enum, ForeignKey, Integer, Text
+from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 class UserRole(str, enum.Enum):
@@ -32,7 +33,29 @@ class User(Base):
     organization_id = Column(String(36), nullable=True, index=True)
     is_verified = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    must_change_password = Column(Boolean, default=False, nullable=False)
     error_count = Column(Integer, default=0, nullable=False)
+    bio = Column(Text, nullable=True)
+    avatar_url = Column(String(512), nullable=True)
+    date_of_birth = Column(String(32), nullable=True)
+    city = Column(String(120), nullable=True)
+    employee_code = Column(String(64), nullable=True)
+    department = Column(String(120), nullable=True)
+    designation = Column(String(120), nullable=True)
+    manager_id = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    team_id = Column(String(36), nullable=True, index=True)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    manager = relationship(
+        "User",
+        remote_side=[id],
+        foreign_keys=[manager_id],
+        backref="direct_reports",
+    )
+    team = relationship(
+        "OrgTeam",
+        primaryjoin="foreign(User.team_id) == OrgTeam.id",
+        viewonly=True,
+    )
 

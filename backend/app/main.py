@@ -69,6 +69,25 @@ def seed_initial_data():
             db.commit()
             db.refresh(admin)
 
+        # Seed default HR Portal account idempotently
+        hr_user = db.query(User).filter(User.email == "hr@quade.io").first()
+        if not hr_user:
+            hr_user = User(
+                name="Hannah HR",
+                email="hr@quade.io",
+                phone="+19876543211",
+                password_hash=get_password_hash("hr123456"),
+                role=UserRole.HR,
+                employee_code="QC-HR-001",
+                department="Human Resources",
+                designation="HR Manager",
+                is_verified=True,
+                is_active=True,
+            )
+            db.add(hr_user)
+            db.commit()
+            db.refresh(hr_user)
+
         is_test_run = (
             os.getenv("TESTING", "").lower() in ("1", "true", "yes")
             or "quade_test_" in settings.SQLALCHEMY_DATABASE_URI
@@ -291,4 +310,37 @@ def detailed_healthcheck():
         "checks": checks,
     }
     return JSONResponse(status_code=200 if overall_ok else 503, content=payload)
+
+
+@app.get("/health/db", tags=["System"])
+def health_db():
+    """Run SELECT 1 against the active database and return round-trip latency in milliseconds."""
+    import time
+    from sqlalchemy import text
+    from app.core.database import USING_PGBOUNCER_NULLPOOL, engine as db_engine
+
+    t0 = time.perf_counter()
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return {
+            "status": "healthy",
+            "driver": db_engine.url.drivername,
+            "poolclass": type(db_engine.pool).__name__,
+            "pgbouncer_nullpool": USING_PGBOUNCER_NULLPOOL,
+            "latency_ms": latency_ms,
+        }
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "latency_ms": latency_ms,
+                "error": str(exc)[:200],
+            },
+        )
+    finally:
+        db.close()
 

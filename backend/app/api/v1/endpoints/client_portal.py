@@ -1149,11 +1149,14 @@ async def extract_project_details_from_pdfs(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Step 1 -> Step 2 Auto-Fill: Reads uploaded Architecture / CTA PDF(s) using `pypdf`
+    Step 1 -> Step 2 Auto-Fill: Reads uploaded Architecture / CTA PDF(s) using `pymupdf` (with `pypdf` fallback)
     and extracts project name, client contact, company, site location, project type,
     target delivery date, priority, material specs, and scope description.
     """
-    from pypdf import PdfReader
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        fitz = None  # type: ignore
 
     if not files:
         raise HTTPException(status_code=400, detail="At least one PDF file is required for extraction.")
@@ -1173,19 +1176,39 @@ async def extract_project_details_from_pdfs(
             continue
         if fname.lower().endswith(".pdf") or (upload.content_type or "").lower() == "application/pdf":
             try:
-                reader = PdfReader(io.BytesIO(raw))
-                total_pages += len(reader.pages)
-                meta = reader.metadata or {}
-                if not meta_title and meta.get("/Title"):
-                    meta_title = str(meta.get("/Title")).strip()
-                if not meta_author and meta.get("/Author"):
-                    meta_author = str(meta.get("/Author")).strip()
-                if not meta_subject and meta.get("/Subject"):
-                    meta_subject = str(meta.get("/Subject")).strip()
-                for page in reader.pages[:10]:
-                    txt = (page.extract_text() or "").strip()
-                    if txt:
-                        combined_texts.append(txt)
+                if fitz is not None:
+                    doc = fitz.open(stream=raw, filetype="pdf")
+                    try:
+                        total_pages += len(doc)
+                        meta = doc.metadata or {}
+                        if not meta_title and meta.get("title"):
+                            meta_title = str(meta.get("title")).strip()
+                        if not meta_author and meta.get("author"):
+                            meta_author = str(meta.get("author")).strip()
+                        if not meta_subject and meta.get("subject"):
+                            meta_subject = str(meta.get("subject")).strip()
+                        for page_idx in range(min(len(doc), 10)):
+                            txt = (doc[page_idx].get_text("text") or "").strip()
+                            if txt:
+                                combined_texts.append(txt)
+                    finally:
+                        doc.close()
+                else:
+                    from pypdf import PdfReader
+
+                    reader = PdfReader(io.BytesIO(raw))
+                    total_pages += len(reader.pages)
+                    meta = reader.metadata or {}
+                    if not meta_title and meta.get("/Title"):
+                        meta_title = str(meta.get("/Title")).strip()
+                    if not meta_author and meta.get("/Author"):
+                        meta_author = str(meta.get("/Author")).strip()
+                    if not meta_subject and meta.get("/Subject"):
+                        meta_subject = str(meta.get("/Subject")).strip()
+                    for page in reader.pages[:10]:
+                        txt = (page.extract_text() or "").strip()
+                        if txt:
+                            combined_texts.append(txt)
             except Exception:
                 # Gracefully continue if a PDF is scanned/encrypted/malformed
                 continue

@@ -4,6 +4,9 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+if (Test-Path "C:\Program Files\nodejs") {
+    $env:PATH = "C:\Program Files\nodejs;$env:PATH"
+}
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backend = Join-Path $root "backend"
 $frontend = Join-Path $root "frontend"
@@ -63,7 +66,7 @@ if ((Test-PortOpen -TargetHost "127.0.0.1" -Port 3000) -or (Test-PortOpen -Targe
     Write-Host "[3/3] Frontend UI is already running on http://localhost:3000" -ForegroundColor Green
 } else {
     Write-Host "[3/3] Launching Frontend Vite Dev Server on http://localhost:3000..." -ForegroundColor Cyan
-    Start-Process powershell -WorkingDirectory $frontend -ArgumentList "-NoExit", "-Command", "`$Host.UI.RawUI.WindowTitle = 'QUADE CONNECT - Frontend UI (3000)'; npm run dev -- --host 127.0.0.1 --port 3000"
+    Start-Process powershell -WorkingDirectory $frontend -ArgumentList "-NoExit", "-Command", "`$env:PATH = 'C:\Program Files\nodejs;' + `$env:PATH; `$Host.UI.RawUI.WindowTitle = 'QUADE CONNECT - Frontend UI (3000)'; npm run dev -- --host 127.0.0.1 --port 3000"
 }
 
 # 5. Wait for both Backend (/health) and Frontend (port 3000) to respond

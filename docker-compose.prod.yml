@@ -61,6 +61,9 @@ services:
       S3_BUCKET: ${S3_BUCKET:-quade-prod-files}
       VLLM_BASE_URL: ${VLLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -84,6 +87,7 @@ services:
         VITE_API_URL: /api/v1
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_LIVEKIT_URL: ${VITE_LIVEKIT_URL:-}
     container_name: quade_frontend_prod
     restart: unless-stopped
     depends_on:

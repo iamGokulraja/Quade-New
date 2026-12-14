@@ -157,16 +157,96 @@ def _get_s3_config() -> Dict[str, Optional[str]]:
 def get_s3_client():
     """Initialize and return a boto3 S3 client using AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_REGION."""
     cfg = _get_s3_config()
+    s3_cfg_kwargs: Dict[str, Any] = {
+        "signature_version": "s3v4",
+        "s3": {"addressing_style": "virtual"},
+        "connect_timeout": 15,
+        "read_timeout": 30,
+    }
+    try:
+        botocore_cfg = Config(
+            **s3_cfg_kwargs,
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        )
+    except TypeError:
+        botocore_cfg = Config(**s3_cfg_kwargs)
     kwargs: Dict[str, Any] = {
         "service_name": "s3",
         "region_name": cfg["region"],
         "aws_access_key_id": cfg["access_key"],
         "aws_secret_access_key": cfg["secret_key"],
-        "config": Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+        "config": botocore_cfg,
     }
     if cfg["endpoint_url"]:
         kwargs["endpoint_url"] = cfg["endpoint_url"]
+    else:
+        kwargs["endpoint_url"] = f"https://s3.{cfg['region']}.amazonaws.com"
     return boto3.client(**kwargs)
+
+
+# ── Strictly Isolated 3-Zone S3 Storage Prefixes ─────────────────────────────
+# Zone 1: client_inputs/        -> Client intake & reference files ONLY
+# Zone 2: engineer_submittals/  -> Engineer shop drawings & WBS submittals ONLY
+# Zone 3: spotlight/            -> Company Spotlight media folder ONLY
+# (Private Moments live under moments/ completely separate from all 3 zones)
+S3_ZONE_CLIENT_INPUTS = "client_inputs"
+S3_ZONE_ENGINEER_SUBMITTALS = "engineer_submittals"
+S3_ZONE_SPOTLIGHT = "spotlight"
+S3_ZONE_MOMENTS = "moments"
+
+
+def build_client_input_s3_key(
+    *,
+    file_name: str,
+    file_type: Optional[str] = None,
+    client_name: str = "Client",
+    project_name: str = "Project",
+) -> str:
+    """Zone 1 (Client Input ONLY): `client_inputs/{client_name}-{project_name}/{file_type}/{file_name}`."""
+    safe_client = _clean_segment(client_name, "Client")
+    safe_project = _clean_segment(project_name, "Project")
+    safe_file = _clean_segment(os.path.basename(file_name or "document.bin"), "document.bin")
+    if file_type:
+        canonical_type = normalize_file_type(file_type)
+        safe_type = _clean_segment(canonical_type, "General")
+        return f"{S3_ZONE_CLIENT_INPUTS}/{safe_client}-{safe_project}/{safe_type}/{safe_file}"
+    return f"{S3_ZONE_CLIENT_INPUTS}/{safe_client}-{safe_project}/{safe_file}"
+
+
+def build_engineer_submittal_s3_key(
+    *,
+    file_name: str,
+    sheet_id: str,
+    client_name: str = "Client",
+    project_name: str = "Project",
+) -> str:
+    """Zone 2 (Engineer Submittals ONLY): `engineer_submittals/{client_name}-{project_name}/{sheet_id}/{file_name}`."""
+    safe_client = _clean_segment(client_name, "Client")
+    safe_project = _clean_segment(project_name, "Project")
+    safe_sheet = _clean_segment(sheet_id, "SHEET")
+    safe_file = _clean_segment(os.path.basename(file_name or "drawing.pdf"), "drawing.pdf")
+    return f"{S3_ZONE_ENGINEER_SUBMITTALS}/{safe_client}-{safe_project}/{safe_sheet}/{safe_file}"
+
+
+def build_spotlight_s3_key(
+    *,
+    file_name: str,
+    user_id: str,
+    category: str = "general",
+) -> str:
+    """Zone 3 (Spotlight Folder ONLY): `spotlight/{category}/{user_id}/{file_name}`."""
+    safe_cat = _clean_segment(category, "general").lower()
+    safe_user = _clean_segment(user_id, "user")
+    safe_file = _clean_segment(os.path.basename(file_name or "image.png"), "image.png")
+    return f"{S3_ZONE_SPOTLIGHT}/{safe_cat}/{safe_user}/{safe_file}"
+
+
+def build_moments_s3_key(*, file_name: str, user_id: str) -> str:
+    """Private Moments Folder: `moments/{user_id}/{file_name}`."""
+    safe_user = _clean_segment(user_id, "user")
+    safe_file = _clean_segment(os.path.basename(file_name or "moment.png"), "moment.png")
+    return f"{S3_ZONE_MOMENTS}/{safe_user}/{safe_file}"
 
 
 def build_intake_s3_key(
@@ -176,13 +256,13 @@ def build_intake_s3_key(
     client_name: str = "Client",
     project_name: str = "Project",
 ) -> str:
-    """Build object key matching `{client_name}-{project_name}/input/{file_type}/{file_name}`."""
-    canonical_type = normalize_file_type(file_type)
-    safe_client = _clean_segment(client_name, "Client")
-    safe_project = _clean_segment(project_name, "Project")
-    safe_type = _clean_segment(canonical_type, "General")
-    safe_file = _clean_segment(os.path.basename(file_name or "document.bin"), "document.bin")
-    return f"{safe_client}-{safe_project}/input/{safe_type}/{safe_file}"
+    """Backward-compatible alias delegating to strictly isolated Zone 1 (`client_inputs/`)."""
+    return build_client_input_s3_key(
+        file_name=file_name,
+        file_type=file_type,
+        client_name=client_name,
+        project_name=project_name,
+    )
 
 
 def generate_presigned_upload_url(

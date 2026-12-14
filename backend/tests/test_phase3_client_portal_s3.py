@@ -22,8 +22,8 @@ def test_s3_service_presigned_upload_and_download_urls():
     )
     assert isinstance(up, str)
     assert up.startswith("https://")
-    assert "Vance_Arch-HQ_Joinery/input/Arch_PDF/A-101_FloorPlan.pdf" in up.s3_key
-    assert up["s3_key"] == "Vance_Arch-HQ_Joinery/input/Arch_PDF/A-101_FloorPlan.pdf"
+    assert "client_inputs/Vance_Arch-HQ_Joinery/Arch_PDF/A-101_FloorPlan.pdf" in up.s3_key
+    assert up["s3_key"] == "client_inputs/Vance_Arch-HQ_Joinery/Arch_PDF/A-101_FloorPlan.pdf"
     assert up["expires_in"] == 900
 
     dl = generate_presigned_download_url(up.s3_key)
@@ -73,7 +73,8 @@ def test_phase3_client_intake_admin_review_and_rfi_clarification_flow(
         },
     )
     assert f1.status_code == 200, f1.text
-    assert "/input/Arch_PDF/Master_Arch_Plan.pdf" in f1.json()["s3_key"]
+    assert "client_inputs/" in f1.json()["s3_key"]
+    assert "/Arch_PDF/Master_Arch_Plan.pdf" in f1.json()["s3_key"]
     assert f1.json()["presigned_url"].startswith("https://")
 
     # Calling finalize before PMWB and CTA are uploaded must fail with 400

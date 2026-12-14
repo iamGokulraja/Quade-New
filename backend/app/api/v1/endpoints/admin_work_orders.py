@@ -1843,6 +1843,9 @@ async def start_breakdown_timer(
     if not wo:
         raise HTTPException(status_code=404, detail="Work order not found")
 
+    from app.api.v1.endpoints.hr_worklogs import require_morning_plan_for_work
+    require_morning_plan_for_work(db, current_user)
+
     # Auto-stop any existing running timer for this user
     running_logs = (
         db.query(TimeLog)

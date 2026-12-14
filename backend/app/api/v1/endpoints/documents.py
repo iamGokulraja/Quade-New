@@ -256,6 +256,80 @@ def complete_document_upload(
     return _serialize_document(doc)
 
 
+@router.get("/documents")
+def list_all_documents(
+    search: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    project_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List documents across accessible projects for the Company Documents Center."""
+    from app.models.project import Project
+
+    query = db.query(Document)
+    if project_id:
+        query = query.filter(Document.project_id == project_id)
+    if category and category.upper() != "ALL":
+        query = query.filter(Document.category == category)
+    if is_client(current_user):
+        from app.models.project import Customer
+        from sqlalchemy import or_
+
+        cust_ids = [
+            c.id for c in db.query(Customer).filter(Customer.email == current_user.email).all()
+        ]
+        filters = [Project.created_by == current_user.id]
+        if cust_ids:
+            filters.append(Project.customer_id.in_(cust_ids))
+        client_projects = db.query(Project.id).filter(or_(*filters)).all()
+        client_project_ids = [row[0] for row in client_projects]
+        if not client_project_ids:
+            return {"documents": [], "categories": [], "total": 0}
+        query = query.filter(
+            Document.project_id.in_(client_project_ids),
+            Document.is_client_visible.is_(True),
+        )
+
+    docs = query.order_by(Document.updated_at.desc()).limit(250).all()
+    project_ids = list({d.project_id for d in docs if d.project_id})
+    proj_map = {}
+    if project_ids:
+        for p in db.query(Project).filter(Project.id.in_(project_ids)).all():
+            proj_map[p.id] = p.name
+
+    user_ids = list({d.created_by for d in docs if d.created_by})
+    user_map = {}
+    if user_ids:
+        for u in db.query(User).filter(User.id.in_(user_ids)).all():
+            user_map[u.id] = u.name
+
+    term = (search or "").strip().lower()
+    items = []
+    categories_set = set()
+    for doc in docs:
+        cat = doc.category or "GENERAL"
+        categories_set.add(cat)
+        proj_name = proj_map.get(doc.project_id, "Workspace")
+        if term and not (
+            term in (doc.title or "").lower()
+            or term in (doc.file_name or "").lower()
+            or term in cat.lower()
+            or term in proj_name.lower()
+        ):
+            continue
+        serialized = _serialize_document(doc).model_dump()
+        serialized["project_name"] = proj_name
+        serialized["uploaded_by_name"] = user_map.get(doc.created_by, "Team Member")
+        items.append(serialized)
+
+    return {
+        "documents": items,
+        "categories": sorted(categories_set),
+        "total": len(items),
+    }
+
+
 @router.get("/projects/{project_id}/documents", response_model=List[DocumentResponse])
 def list_project_documents(
     project_id: str,

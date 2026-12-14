@@ -149,6 +149,7 @@ export async function apiFetch<T>(
 
 export type RegistrationRole =
   | 'ADMIN'
+  | 'HR'
   | 'PRODUCT_ENGINEER'
   | 'TEAM_LEAD'
   | 'ENGINEER'
@@ -192,16 +193,35 @@ export interface UserData {
   email: string
   phone: string
   role: string
+  bio?: string | null
+  avatar_url?: string | null
+  date_of_birth?: string | null
+  city?: string | null
+  employee_code?: string | null
+  department?: string | null
+  designation?: string | null
+  created_at?: string | null
+  roles?: string[]
   is_verified?: boolean
 }
 
 export interface AuthResponse {
   access_token: string
   token_type: string
+  roles?: string[]
   user: UserData
   role?: string
   name?: string
   user_id?: string
+}
+
+export interface SwitchRoleResponse {
+  access_token: string
+  refresh_token?: string
+  token_type: string
+  role: string
+  roles: string[]
+  dashboard_url: string
 }
 
 export const authAPI = {
@@ -236,6 +256,18 @@ export const authAPI = {
     }),
 
   me: () => apiFetch<UserData>('/auth/me'),
+
+  switchRole: (role: string) =>
+    apiFetch<SwitchRoleResponse>('/auth/switch-role', {
+      method: 'POST',
+      body: JSON.stringify({ role }),
+    }),
+
+  changePassword: (payload: { current_password: string; new_password: string }) =>
+    apiFetch<AuthResponse & { must_change_password?: boolean }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   refresh: () =>
     apiFetch<AuthResponse>('/auth/refresh', {
@@ -678,6 +710,7 @@ export interface WorkOrderRecord {
   status?: string
   stage: string
   eng_status?: string
+  can_start_work?: boolean
   qc_status?: string
   priority?: string
   due_date?: string | null
@@ -1150,6 +1183,9 @@ export interface AdminEmployeeRecord {
   role: string
   role_enum?: string
   organization_id?: string | null
+  employee_code?: string | null
+  department?: string | null
+  designation?: string | null
   is_active: boolean
   is_verified?: boolean
   created_at?: string | null
@@ -1331,9 +1367,24 @@ export const adminUsersAPI = {
       method: 'PATCH',
       body: JSON.stringify({ is_active }),
     }),
+  updateWorkDetails: (
+    userId: string,
+    payload: { employee_code?: string; department?: string; designation?: string }
+  ) =>
+    apiFetch<AdminEmployeeRecord>(`/admin/users/${userId}/work-details`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: string) =>
+    apiFetch<{ deleted: boolean; id: string; name: string; email: string }>(
+      `/admin/users/${userId}`,
+      { method: 'DELETE' }
+    ),
 }
 
 export const workOrderAPI = {
+  get: (workOrderId: string) =>
+    apiFetch<WorkOrderRecord>(`/work-orders/${workOrderId}`),
   list: (projectId: string) =>
     apiFetch<WorkOrderRecord[]>(`/projects/${projectId}/work-orders`),
   getHourRates: () =>
@@ -3196,6 +3247,7 @@ export interface EngineerWorkOrderDetailResponse {
     rejected_by?: string | null;
     rejected_at?: string | null;
   };
+  can_start_work?: boolean;
 }
 
 export const engineerPhase5API = {
@@ -3641,6 +3693,1168 @@ export const engagementAPI = {
     );
   },
 };
+
+// ══════════════════════════════════════════════════════════════════════════════
+// HR & SOCIAL COLLABORATION APIs (FastAPI + Neon PostgreSQL)
+// ══════════════════════════════════════════════════════════════════════════════
+
+export interface AttendanceLogRecord {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  date: string;
+  check_in_time?: string | null;
+  check_in_lat?: number | null;
+  check_in_lng?: number | null;
+  check_in_location?: string | null;
+  check_in_map_url?: string | null;
+  check_out_time?: string | null;
+  check_out_lat?: number | null;
+  check_out_lng?: number | null;
+  check_out_location?: string | null;
+  check_out_map_url?: string | null;
+  status: string;
+  total_hours: number;
+}
+
+export interface TodayAttendanceResponse {
+  date: string;
+  checked_in: boolean;
+  checked_out: boolean;
+  status?: string | null;
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  total_hours: number;
+  log: AttendanceLogRecord | null;
+}
+
+export interface LeaveRequestRecord {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  user_role?: string | null;
+  leave_type: string;
+  start_date: string;
+  end_date: string;
+  total_days: number;
+  days: number;
+  reason: string;
+  status: 'Pending' | 'Approved' | 'Rejected' | 'pending' | 'approved' | 'rejected' | string;
+  approved_by?: string | null;
+  approver_name?: string | null;
+  created_at?: string | null;
+}
+
+export interface DailyWorklogRecord {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  user_role?: string | null;
+  date: string;
+  morning_plan?: string | null;
+  eod_pulse?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface KpiBreakdownComponent {
+  key: string;
+  label: string;
+  weight: number;
+  score: number;
+  percentage: number;
+  formula_summary: string;
+}
+
+export interface KpiScoreDetail {
+  user_id: string;
+  user_name: string;
+  user_email: string;
+  user_role: string;
+  manager_name?: string | null;
+  team_name?: string | null;
+  grade?: string;
+  month: number;
+  year: number;
+  is_locked: boolean;
+  locked_at?: string | null;
+  can_lock?: boolean;
+  can_view_team?: boolean;
+  attendance_score: number;
+  on_time_score: number;
+  task_score: number;
+  qc_score: number;
+  ownership_score: number;
+  overall_score: number;
+  metrics: {
+    days_present: number;
+    expected_working_days: number;
+    on_time_days: number;
+    completed_work_orders_on_time: number;
+    total_assigned_work_orders: number;
+    qc_approved_reviews: number;
+    total_qc_reviews: number;
+    worklogs_submitted: number;
+    hours_logged: number;
+    task_comments: number;
+    qc_rework_penalties: number;
+  };
+  breakdown: KpiBreakdownComponent[];
+}
+
+export interface SpotlightPostRecord {
+  id: string;
+  author_id: string;
+  author_name: string;
+  author_role: string;
+  author_avatar?: string | null;
+  category: string;
+  content: string;
+  image_url?: string | null;
+  image_urls: string[];
+  likes_count: number;
+  comments_count: number;
+  liked_by_me: boolean;
+  can_edit: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SpotlightCommentRecord {
+  id: string;
+  post_id: string;
+  user_id: string;
+  user_name: string;
+  user_role: string;
+  user_avatar?: string | null;
+  parent_id?: string | null;
+  content: string;
+  can_edit: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+  replies: SpotlightCommentRecord[];
+}
+
+export interface SpotlightLikeUser {
+  user_id: string;
+  name: string;
+  role: string;
+  avatar_url?: string | null;
+  created_at?: string | null;
+}
+
+export interface MomentRecord {
+  id: string;
+  user_id: string;
+  category: string;
+  caption: string;
+  image_url?: string | null;
+  created_at?: string | null;
+}
+
+export const hrAttendanceAPI = {
+  checkIn: (coords?: { lat?: number; lng?: number; location?: string }) =>
+    apiFetch<AttendanceLogRecord>('/hr/attendance/check-in', {
+      method: 'POST',
+      body: JSON.stringify(coords || {}),
+    }),
+  checkOut: (coords?: { lat?: number; lng?: number; location?: string }) =>
+    apiFetch<AttendanceLogRecord>('/hr/attendance/check-out', {
+      method: 'POST',
+      body: JSON.stringify(coords || {}),
+    }),
+  getToday: () => apiFetch<TodayAttendanceResponse>('/hr/attendance/today'),
+  getMyLogs: () =>
+    apiFetch<{
+      today: AttendanceLogRecord | null;
+      month_days_present: number;
+      month_total_hours: number;
+      logs: AttendanceLogRecord[];
+    }>('/hr/attendance/my-logs'),
+  getTodayAll: () =>
+    apiFetch<{ date: string; total_checked_in: number; items: AttendanceLogRecord[] }>(
+      '/hr/attendance/today-all'
+    ),
+};
+
+export const hrLeaveAPI = {
+  apply: (payload: { leave_type: string; start_date: string; end_date: string; reason: string }) =>
+    apiFetch<LeaveRequestRecord>('/hr/leave/apply', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  list: (all = false) =>
+    apiFetch<{ items: LeaveRequestRecord[]; total: number; can_approve: boolean }>(
+      `/hr/leave/my-leaves${all ? '?all=true' : ''}`
+    ),
+  getTeamLeaves: () =>
+    apiFetch<{ items: LeaveRequestRecord[]; total: number }>('/hr/leave/team-leaves'),
+  approve: (leaveId: string, status: 'Approved' | 'Rejected' = 'Approved') =>
+    apiFetch<LeaveRequestRecord>(`/hr/leave/${leaveId}/approve`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+};
+
+export interface WorklogSlotRow {
+  id?: string;
+  start_time: string;
+  end_time: string;
+  project_id?: string | null;
+  project_name?: string | null;
+  task_name: string;
+  deliverable?: string;
+  priority: 'urgent' | 'high' | 'normal' | 'low';
+  notes?: string;
+  is_break?: boolean;
+  carried_over?: boolean;
+  done?: boolean;
+  not_done_reason?: string | null;
+}
+
+export interface WorklogPlanRecord {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  user_role?: string | null;
+  plan_date: string;
+  status: 'draft' | 'submitted';
+  rows: WorklogSlotRow[];
+  energy?: string | null;
+  submitted_at?: string | null;
+  pulse_sent_at?: string | null;
+  ack_by?: string | null;
+  ack_by_name?: string | null;
+  ack_at?: string | null;
+  ack_comment?: string | null;
+  updated_at?: string | null;
+}
+
+export interface PmWorklogEntryRecord {
+  id: string;
+  user_id: string;
+  user_name?: string | null;
+  user_role?: string | null;
+  work_date: string;
+  project_id?: string | null;
+  project_name?: string | null;
+  activity: string;
+  description: string;
+  estimated_hours: number;
+  actual_hours: number;
+  status: 'planned' | 'in_progress' | 'completed' | 'blocked';
+  blockers?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export const hrWorklogsAPI = {
+  submit: (payload: { date?: string; morning_plan?: string; eod_pulse?: string }) =>
+    apiFetch<DailyWorklogRecord & { morning_plan_saved?: boolean; is_before_noon_ist?: boolean }>(
+      '/hr/worklogs/submit',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  getMyLogs: () =>
+    apiFetch<{
+      today: DailyWorklogRecord | null;
+      today_date: string;
+      can_edit_morning_plan: boolean;
+      can_submit_eod: boolean;
+      can_view_team: boolean;
+      items: DailyWorklogRecord[];
+      total: number;
+    }>('/hr/worklogs/my-logs'),
+  getTeamLogs: () =>
+    apiFetch<{
+      week_start: string;
+      week_end: string;
+      items: DailyWorklogRecord[];
+      total: number;
+    }>('/hr/worklogs/team-logs'),
+  getPlan: (planDate?: string) => {
+    const qs = planDate ? `?plan_date=${encodeURIComponent(planDate)}` : '';
+    return apiFetch<{
+      today_date: string;
+      plan_date: string;
+      morning_due_time?: string;
+      reporting_manager?: { id: string; name: string; role: string } | null;
+      recent_dates?: Array<{ date: string; status: string }>;
+      plan: WorklogPlanRecord | null;
+      previous_plan: WorklogPlanRecord | null;
+      carry_forward: WorklogSlotRow[];
+    }>(`/hr/worklogs/plan${qs}`);
+  },
+  savePlan: (payload: { plan_date?: string; rows: WorklogSlotRow[]; submit: boolean }) =>
+    apiFetch<WorklogPlanRecord>('/hr/worklogs/plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  sendPulse: (payload: {
+    plan_date?: string;
+    energy?: string;
+    items: Array<{ row_id: string; done: boolean; reason?: string | null }>;
+  }) =>
+    apiFetch<{ done: number; unfinished: number; plan: WorklogPlanRecord }>('/hr/worklogs/pulse', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getTeamSubmissions: (planDate?: string, roleFilter?: string) => {
+    const qs = new URLSearchParams();
+    if (planDate) qs.set('plan_date', planDate);
+    if (roleFilter && roleFilter !== 'all') qs.set('role_filter', roleFilter);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      plan_date: string;
+      recent_team_dates?: string[];
+      plans: WorklogPlanRecord[];
+      pm_entries: PmWorklogEntryRecord[];
+      not_submitted: Array<{ id: string; name: string; role: string }>;
+    }>(`/hr/worklogs/team-submissions${suffix}`);
+  },
+  acknowledgePlan: (planId: string, comment?: string) =>
+    apiFetch<WorklogPlanRecord>(`/hr/worklogs/plans/${planId}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify({ comment: comment || null }),
+    }),
+  listPmEntries: (params?: {
+    start_date?: string;
+    end_date?: string;
+    project_id?: string;
+    status_filter?: string;
+    all_users?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.start_date) qs.set('start_date', params.start_date);
+    if (params?.end_date) qs.set('end_date', params.end_date);
+    if (params?.project_id) qs.set('project_id', params.project_id);
+    if (params?.status_filter) qs.set('status_filter', params.status_filter);
+    if (params?.all_users) qs.set('all_users', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      items: PmWorklogEntryRecord[];
+      total_estimated_hours: number;
+      total_actual_hours: number;
+    }>(`/hr/worklogs/pm-entries${suffix}`);
+  },
+  createPmEntry: (payload: {
+    work_date: string;
+    project_id?: string | null;
+    project_name?: string | null;
+    activity: string;
+    description: string;
+    estimated_hours: number;
+    actual_hours: number;
+    status: string;
+    blockers?: string | null;
+  }) =>
+    apiFetch<PmWorklogEntryRecord>('/hr/worklogs/pm-entries', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePmEntry: (
+    entryId: string,
+    payload: {
+      work_date: string;
+      project_id?: string | null;
+      project_name?: string | null;
+      activity: string;
+      description: string;
+      estimated_hours: number;
+      actual_hours: number;
+      status: string;
+      blockers?: string | null;
+    }
+  ) =>
+    apiFetch<PmWorklogEntryRecord>(`/hr/worklogs/pm-entries/${entryId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deletePmEntry: (entryId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/hr/worklogs/pm-entries/${entryId}`, {
+      method: 'DELETE',
+    }),
+};
+
+export const hrKpiAPI = {
+  getMyScore: (month?: number, year?: number) => {
+    const qs = new URLSearchParams();
+    if (month) qs.set('month', String(month));
+    if (year) qs.set('year', String(year));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<KpiScoreDetail>(`/hr/kpi/my-score${suffix}`);
+  },
+  getTeamScores: (month?: number, year?: number) => {
+    const qs = new URLSearchParams();
+    if (month) qs.set('month', String(month));
+    if (year) qs.set('year', String(year));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      month: number;
+      year: number;
+      team_average: number;
+      total_employees: number;
+      locked_count: number;
+      items: KpiScoreDetail[];
+    }>(`/hr/kpi/team-scores${suffix}`);
+  },
+  lock: (payload: { month: number; year: number; user_id?: string }) =>
+    apiFetch<{
+      month: number;
+      year: number;
+      newly_locked: number;
+      already_locked: number;
+      total_locked: number;
+      items: KpiScoreDetail[];
+    }>('/hr/kpi/lock', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getSettings: () => apiFetch<KpiSettingsRecord>('/hr/kpi/settings'),
+  updateSettings: (payload: KpiSettingsUpdatePayload) =>
+    apiFetch<KpiSettingsRecord>('/hr/kpi/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  resetSettings: () =>
+    apiFetch<KpiSettingsRecord>('/hr/kpi/settings/reset', {
+      method: 'POST',
+    }),
+};
+
+export interface KpiSettingsUpdatePayload {
+  attendance_weight: number;
+  on_time_weight: number;
+  task_delivery_weight: number;
+  qc_quality_weight: number;
+  ownership_weight: number;
+  late_cutoff_time: string;
+  grace_minutes: number;
+  working_days_mode: 'mon_fri' | 'mon_sat';
+  worklog_points: number;
+  rework_penalty_points: number;
+  grade_a_plus_min: number;
+  grade_a_min: number;
+  grade_b_min: number;
+  grade_c_min: number;
+}
+
+export interface KpiSettingsRecord extends KpiSettingsUpdatePayload {
+  id: string | null;
+  organization_id: string | null;
+  is_default: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export interface TeamChatUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  thread_id: string;
+}
+
+export interface TeamChatThread {
+  thread_id: string;
+  type: 'group' | 'dm';
+  peer_user_id?: string;
+  name: string;
+  subtitle?: string;
+  last_message?: string | null;
+  last_message_at?: string | null;
+  message_count: number;
+}
+
+export interface TeamChatMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: string;
+  receiver_id?: string | null;
+  group_id?: string | null;
+  message: string;
+  created_at?: string | null;
+}
+
+export const teamChatAPI = {
+  listThreads: () =>
+    apiFetch<{ items: TeamChatThread[]; total: number }>('/chat/threads'),
+  getMessages: (threadId: string) =>
+    apiFetch<{ thread_id: string; items: TeamChatMessage[]; total: number }>(
+      `/chat/messages/${encodeURIComponent(threadId)}`
+    ),
+  sendMessage: (payload: {
+    thread_id?: string;
+    receiver_id?: string;
+    group_id?: string;
+    message: string;
+  }) =>
+    apiFetch<TeamChatMessage>('/chat/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listUsers: () =>
+    apiFetch<{ items: TeamChatUser[]; total: number }>('/chat/users'),
+};
+
+export interface LiveKitCallTokenResponse {
+  token: string;
+  url: string;
+  room_name: string;
+  participant_name: string;
+  call_id?: string | null;
+}
+
+export interface IncomingCallInvite {
+  call_id: string;
+  room_name: string;
+  thread_id: string;
+  thread_title: string;
+  caller_id: string;
+  caller_name: string;
+  status: 'ringing' | 'in_call' | 'ended' | 'declined';
+}
+
+export const chatCallsAPI = {
+  getToken: (payload: {
+    room_name: string;
+    participant_name?: string;
+    callee_id?: string;
+    thread_id?: string;
+    thread_title?: string;
+  }) =>
+    apiFetch<LiveKitCallTokenResponse>('/chat/calls/token', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getIncoming: () =>
+    apiFetch<{ items: IncomingCallInvite[] }>('/chat/calls/incoming'),
+  updateStatus: (callId: string, status: 'ringing' | 'in_call' | 'ended' | 'declined') =>
+    apiFetch<{ call_id: string; status: string; updated: boolean }>(
+      `/chat/calls/${encodeURIComponent(callId)}/status`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      }
+    ),
+};
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  type: 'leave' | 'project' | 'work_order' | 'holiday';
+  color: string;
+  link: string | null;
+}
+
+export const calendarAPI = {
+  getEvents: (month: number, year: number) =>
+    apiFetch<CalendarEventItem[]>(`/calendar/events?month=${month}&year=${year}`),
+  createHoliday: (payload: { name: string; date: string; description?: string }) =>
+    apiFetch<CalendarEventItem & { holiday_id: string }>('/calendar/holidays', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteHoliday: (holidayId: string) =>
+    apiFetch<void>(`/calendar/holidays/${encodeURIComponent(holidayId)}`, {
+      method: 'DELETE',
+    }),
+};
+
+export interface HierarchyProjectTag {
+  id: string;
+  project_number: string;
+  name: string;
+  status: string;
+}
+
+export interface HierarchyTeamNode {
+  id: string;
+  name: string;
+  team_lead_id?: string | null;
+  team_lead_name?: string | null;
+  employees: HierarchyUserNode[];
+  active_projects: HierarchyProjectTag[];
+}
+
+export interface HierarchyUserNode {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  role_key: string;
+  manager_id?: string | null;
+  manager_name?: string | null;
+  team_id?: string | null;
+  team_name?: string | null;
+  avatar_url?: string | null;
+  active_projects: HierarchyProjectTag[];
+  teams?: HierarchyTeamNode[];
+  employees?: HierarchyUserNode[];
+  team_leads?: HierarchyUserNode[];
+  direct_employees?: HierarchyUserNode[];
+}
+
+export interface HierarchyResponse {
+  stats: {
+    admins_hr: number;
+    admins?: number;
+    hr?: number;
+    qc?: number;
+    project_managers: number;
+    team_leads: number;
+    teams?: number;
+    employees: number;
+    unassigned_team_leads: number;
+    unassigned_employees: number;
+  };
+  admins?: HierarchyUserNode[];
+  hrs?: HierarchyUserNode[];
+  qcs?: HierarchyUserNode[];
+  admins_hr: HierarchyUserNode[];
+  tree: HierarchyUserNode[];
+  leadless_teams?: HierarchyTeamNode[];
+  unassigned_team_leads: HierarchyUserNode[];
+  unassigned_employees: HierarchyUserNode[];
+  manager_options: {
+    project_managers: Array<{ id: string; name: string; role: string }>;
+    team_leads: Array<{ id: string; name: string; role: string }>;
+    teams?: Array<{ id: string; name: string; team_lead_id?: string | null; team_lead_name?: string | null }>;
+  };
+}
+
+export const hierarchyAPI = {
+  getTree: () => apiFetch<HierarchyResponse>('/hierarchy'),
+  createTeam: (payload: { name: string; team_lead_id?: string | null }) =>
+    apiFetch<{ id: string; name: string; team_lead_id?: string | null }>('/hierarchy/teams', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  setTeamLead: (teamId: string, teamLeadId: string | null) =>
+    apiFetch<{ id: string; name: string; team_lead_id?: string | null }>(
+      `/hierarchy/teams/${teamId}/lead`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ team_lead_id: teamLeadId }),
+      }
+    ),
+  updateTeam: (
+    teamId: string,
+    payload: { name?: string; team_lead_id?: string | null; member_ids?: string[] }
+  ) =>
+    apiFetch<{ id: string; name: string; team_lead_id?: string | null; member_ids: string[] }>(
+      `/hierarchy/teams/${teamId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }
+    ),
+  deleteTeam: (teamId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/hierarchy/teams/${teamId}`, {
+      method: 'DELETE',
+    }),
+  moveUser: (payload: {
+    user_id: string;
+    new_manager_id: string | null;
+    team_id?: string | null;
+    cascade_team_id?: boolean;
+  }) =>
+    apiFetch<{
+      moved: boolean;
+      user_id: string;
+      user_name: string;
+      old_manager_id?: string | null;
+      new_manager_id?: string | null;
+      new_manager_name?: string | null;
+      team_id?: string | null;
+    }>('/hierarchy/move', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+};
+
+export interface HRDashboardSummaryResponse {
+  total_employees: number;
+  present_today: number;
+  on_leave_today: number;
+  pending_leaves_count: number;
+  attendance_trend_7d: Array<{
+    date: string;
+    label: string;
+    present: number;
+    late: number;
+    on_leave: number;
+  }>;
+  pending_leave_requests: Array<{
+    id: string;
+    user_id: string;
+    user_name: string;
+    user_role: string;
+    leave_type: string;
+    start_date: string | null;
+    end_date: string | null;
+    reason: string;
+    status: string;
+  }>;
+  new_hires: Array<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    created_at: string;
+  }>;
+}
+
+export const hrReportsAPI = {
+  getDashboardSummary: () =>
+    apiFetch<HRDashboardSummaryResponse>('/hr/reports/dashboard-summary'),
+  downloadCsv: async (report: 'attendance' | 'kpi' | 'qc-grades', month: number, year: number) => {
+    const token = tokenManager.get();
+    const res = await fetch(
+      `${API_BASE}/hr/reports/${report}?month=${month}&year=${year}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Failed to export ${report} CSV (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `quade_${report}_report_${year}_${String(month).padStart(2, '0')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export const adminUsersBulkAPI = {
+  bulkImport: async (
+    file: File
+  ): Promise<{
+    success_count: number;
+    failed_count: number;
+    errors: string[];
+    created_users: Array<{ id: string; name: string; email: string; role: string }>;
+    credentials?: Array<{ name: string; email: string; role: string; temp_password: string }>;
+  }> => {
+    const token = tokenManager.get();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${API_BASE}/admin/users/bulk-import`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Bulk import failed (HTTP ${res.status})`);
+    }
+    return res.json();
+  },
+  downloadTemplateXlsx: async (): Promise<void> => {
+    const token = tokenManager.get();
+    const res = await fetch(`${API_BASE}/admin/users/import-template`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error(`Could not download template (HTTP ${res.status})`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'quade_employee_onboarding_template.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+};
+
+export const profileAPI = {
+  updateMe: (payload: {
+    name?: string;
+    phone?: string;
+    bio?: string;
+    avatar_url?: string;
+    date_of_birth?: string;
+    city?: string;
+  }) =>
+    apiFetch<UserData>('/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  uploadAvatar: async (file: File): Promise<{ avatar_url: string; s3_key: string }> => {
+    const token = tokenManager.get();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${API_BASE}/auth/me/avatar`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Avatar upload failed (HTTP ${res.status})`);
+    }
+    return res.json();
+  },
+};
+
+export interface GlobalSearchResponse {
+  query: string;
+  projects: Array<{ id: string; project_number: string; name: string; status: string; url: string }>;
+  users: Array<{ id: string; name: string; email: string; role: string; url: string }>;
+  tasks: Array<{ id: string; project_id: string; code: string; title: string; status: string; url: string }>;
+  files: Array<{ id: string; project_id: string; file_name: string; folder_type: string; sheet_id?: string | null; url: string }>;
+  spotlight: Array<{ id: string; category: string; content: string; author_name: string; url: string }>;
+}
+
+export interface UnifiedNotificationItem {
+  id: string;
+  type: string;
+  category: 'leave' | 'spotlight' | 'chat' | 'qc_rejection' | 'task_assignment' | 'general' | string;
+  title: string;
+  message?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  action_url?: string | null;
+  is_read: boolean;
+  created_at?: string | null;
+}
+
+export const globalSearchAPI = {
+  search: (q: string, limit = 8) =>
+    apiFetch<GlobalSearchResponse>(
+      `/search?q=${encodeURIComponent(q)}&limit=${limit}`
+    ),
+};
+
+export const unifiedNotificationsAPI = {
+  get: (includeRead = false, limit = 30) =>
+    apiFetch<{
+      unread_count: number;
+      by_category: Record<string, number>;
+      items: UnifiedNotificationItem[];
+    }>(`/notifications/unified?include_read=${includeRead ? 'true' : 'false'}&limit=${limit}`),
+};
+
+export interface SpotlightFolderFile {
+  s3_key: string;
+  file_name: string;
+  category: string;
+  size_bytes: number;
+  last_modified?: string | null;
+  preview_url: string;
+  storage: string;
+}
+
+export const socialAPI = {
+  getStorageZones: () =>
+    apiFetch<{
+      bucket: string;
+      s3_connected: boolean;
+      zones: Array<{
+        id: string;
+        label: string;
+        s3_prefix: string;
+        isolated: boolean;
+        description: string;
+      }>;
+    }>('/social/storage-zones'),
+  listSpotlightFiles: () =>
+    apiFetch<{ zone: string; s3_prefix: string; total: number; items: SpotlightFolderFile[] }>(
+      '/social/spotlight/files'
+    ),
+  deleteSpotlightFile: (s3Key: string) =>
+    apiFetch<{ deleted: boolean; s3_key: string; zone: string }>(
+      `/social/spotlight/files?s3_key=${encodeURIComponent(s3Key)}`,
+      { method: 'DELETE' }
+    ),
+  getUploadUrl: (payload: { file_name: string; content_type: string; scope: 'spotlight' | 'moments'; category?: string }) =>
+    apiFetch<{
+      upload_url: string;
+      image_url: string;
+      s3_key: string;
+      zone: string;
+      bucket: string;
+      content_type: string;
+      expires_in: number;
+    }>('/social/upload-url', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadImage: async (
+    file: File,
+    scope: 'spotlight' | 'moments',
+    category?: string
+  ): Promise<{ image_url: string; s3_key: string; zone: string; storage: string }> => {
+    const token = tokenManager.get();
+    const form = new FormData();
+    form.append('file', file);
+    form.append('scope', scope);
+    if (category) form.append('category', category);
+    const res = await fetch(`${API_BASE}/social/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Image upload failed (HTTP ${res.status})`);
+    }
+    return res.json();
+  },
+  createSpotlight: (payload: {
+    category: string;
+    content: string;
+    image_url?: string;
+    image_urls?: string[];
+  }) =>
+    apiFetch<SpotlightPostRecord>('/social/spotlight', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listSpotlight: (params?: {
+    skip?: number;
+    limit?: number;
+    category?: string;
+    q?: string;
+    author_id?: string;
+    date_from?: string;
+    date_to?: string;
+    sort?: 'newest' | 'oldest';
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.skip !== undefined) qs.set('skip', String(params.skip));
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params?.category) qs.set('category', params.category);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.author_id) qs.set('author_id', params.author_id);
+    if (params?.date_from) qs.set('date_from', params.date_from);
+    if (params?.date_to) qs.set('date_to', params.date_to);
+    if (params?.sort) qs.set('sort', params.sort);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      items: SpotlightPostRecord[];
+      total: number;
+      skip: number;
+      limit: number;
+      has_more: boolean;
+    }>(`/social/spotlight${suffix}`);
+  },
+  updateSpotlight: (postId: string, payload: { content?: string; category?: string }) =>
+    apiFetch<SpotlightPostRecord>(`/social/spotlight/${postId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteSpotlight: (postId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/social/spotlight/${postId}`, {
+      method: 'DELETE',
+    }),
+  toggleLike: (postId: string) =>
+    apiFetch<{ post_id: string; liked: boolean; likes_count: number }>(
+      `/social/spotlight/${postId}/like`,
+      { method: 'POST' }
+    ),
+  listLikes: (postId: string) =>
+    apiFetch<{ post_id: string; total: number; items: SpotlightLikeUser[] }>(
+      `/social/spotlight/${postId}/likes`
+    ),
+  listComments: (postId: string) =>
+    apiFetch<{ post_id: string; total: number; items: SpotlightCommentRecord[] }>(
+      `/social/spotlight/${postId}/comments`
+    ),
+  createComment: (postId: string, payload: { content: string; parent_id?: string | null }) =>
+    apiFetch<SpotlightCommentRecord>(`/social/spotlight/${postId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateComment: (commentId: string, content: string) =>
+    apiFetch<{ id: string; post_id: string; content: string; updated_at?: string | null }>(
+      `/social/spotlight/comments/${commentId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ content }),
+      }
+    ),
+  deleteComment: (commentId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/social/spotlight/comments/${commentId}`, {
+      method: 'DELETE',
+    }),
+  createMoment: (payload: { category: string; caption: string; image_url?: string }) =>
+    apiFetch<MomentRecord>('/social/moments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listMoments: (category?: string) => {
+    const suffix = category ? `?category=${encodeURIComponent(category)}` : '';
+    return apiFetch<{
+      stats: { total: number; celebrations: number; appreciations: number };
+      items: MomentRecord[];
+    }>(`/social/moments${suffix}`);
+  },
+};
+
+export interface CompanyDocumentItem {
+  id: string;
+  project_id: string;
+  project_name: string;
+  uploaded_by_name: string;
+  category: string;
+  title: string;
+  file_name: string;
+  current_version: number;
+  is_client_visible: boolean;
+  created_at: string;
+  updated_at: string;
+  latest_version?: {
+    id: string;
+    version_number: number;
+    mime_type: string;
+    size_bytes: number;
+    upload_status: string;
+  } | null;
+}
+
+export const documentsCenterAPI = {
+  listAll: (params?: { search?: string; category?: string; project_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.search) qs.set('search', params.search);
+    if (params?.category) qs.set('category', params.category);
+    if (params?.project_id) qs.set('project_id', params.project_id);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      documents: CompanyDocumentItem[];
+      categories: string[];
+      total: number;
+    }>(`/documents${suffix}`);
+  },
+  getDownloadUrl: (documentId: string, disposition: 'inline' | 'attachment' = 'inline') =>
+    apiFetch<{ download_url: string; file_name: string }>(
+      `/documents/${documentId}/download-url?disposition=${disposition}`
+    ),
+};
+
+export interface QcFormulaSettingsRecord {
+  id?: string;
+  name: string;
+  basic_categories: string[];
+  critical_categories: string[];
+  error_categories: Array<{ key: string; label: string }>;
+  basic_weight: number;
+  critical_weight: number;
+  density_method: string;
+  density_scale_max: number;
+  decimal_precision: number;
+  a_plus_max: number;
+  a_max: number;
+  b_max: number;
+  c_max: number;
+  grade_score_map: Record<string, number>;
+  project_agg_method: string;
+  revision_month_rule: string;
+  reason?: string | null;
+  updated_at?: string | null;
+}
+
+export const qcFormulaAPI = {
+  get: () => apiFetch<QcFormulaSettingsRecord>('/qc/formula-settings'),
+  update: (payload: Omit<QcFormulaSettingsRecord, 'id' | 'critical_categories' | 'error_categories' | 'updated_at'>) =>
+    apiFetch<QcFormulaSettingsRecord>('/qc/formula-settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  reset: () =>
+    apiFetch<QcFormulaSettingsRecord>('/qc/formula-settings/reset', {
+      method: 'POST',
+    }),
+};
+
+export interface AssistantConversationRecord {
+  id: string;
+  title: string;
+  language: 'en' | 'ta';
+  updated_at: string;
+}
+
+export interface AssistantMessageRecord {
+  id: string;
+  conversation_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  created_at: string;
+}
+
+export interface AssistantDocumentRecord {
+  id: string;
+  filename: string;
+  file_type: string;
+  created_at: string;
+}
+
+export const quadeAssistAPI = {
+  listConversations: () =>
+    apiFetch<AssistantConversationRecord[]>('/assistant/conversations'),
+  updateConversationLanguage: (conversationId: string, language: 'en' | 'ta') =>
+    apiFetch<{ id: string; language: 'en' | 'ta' }>(`/assistant/conversations/${conversationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ language }),
+    }),
+  deleteConversation: (conversationId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/assistant/conversations/${conversationId}`, {
+      method: 'DELETE',
+    }),
+  listMessages: (conversationId: string) =>
+    apiFetch<AssistantMessageRecord[]>(`/assistant/conversations/${conversationId}/messages`),
+  listDocuments: () =>
+    apiFetch<AssistantDocumentRecord[]>('/assistant/documents'),
+  uploadDocument: async (file: File): Promise<AssistantDocumentRecord> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const token = tokenManager.get();
+    const res = await fetch(`${API_BASE}/assistant/documents`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Document upload failed (${res.status})`);
+    }
+    return res.json();
+  },
+  deleteDocument: (documentId: string) =>
+    apiFetch<{ deleted: boolean; id: string }>(`/assistant/documents/${documentId}`, {
+      method: 'DELETE',
+    }),
+  chat: (payload: {
+    message: string;
+    conversation_id?: string | null;
+    document_ids?: string[];
+    language?: 'en' | 'ta';
+    regenerate_message_id?: string | null;
+  }) =>
+    apiFetch<{
+      conversation_id: string;
+      language: 'en' | 'ta';
+      message: AssistantMessageRecord;
+    }>('/assistant/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};
+
+
+
 
 
 

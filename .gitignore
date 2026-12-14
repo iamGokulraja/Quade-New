@@ -20,6 +20,7 @@ venv/
 *.sqlite3
 *.zip
 cloud_storage/
+backend/uploads/
 .neon
 
 # Node / Vite Frontend

@@ -538,11 +538,13 @@ export default function EngineerWorkOrderDetail() {
                           ) : (
                             <button
                               type="button"
-                              disabled={isBusy || Boolean(data.active_timer?.is_running)}
+                              disabled={isBusy || Boolean(data.active_timer?.is_running) || data.can_start_work === false}
                               onClick={() => void handleStartWbsTimer(bd.id)}
-                              className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40"
+                              className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                               title={
-                                data.active_timer?.is_running
+                                data.can_start_work === false
+                                  ? 'Submit Morning Plan first.'
+                                  : data.active_timer?.is_running
                                   ? 'Stop the currently running timer first'
                                   : 'Start timer on this WBS task'
                               }

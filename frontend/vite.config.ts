@@ -16,15 +16,15 @@ export default defineConfig({
         manualChunks(id) {
           const normalized = id.replace(/\\/g, '/');
           if (normalized.includes('node_modules')) {
-            if (
-              normalized.includes('/react/') ||
-              normalized.includes('/react-dom/') ||
-              normalized.includes('/scheduler/')
-            ) {
-              return 'vendor-react';
+            if (normalized.includes('/@livekit/') || normalized.includes('/livekit-client/')) {
+              return 'vendor-livekit';
             }
-            if (normalized.includes('/react-router-dom/') || normalized.includes('/react-router/')) {
-              return 'vendor-router';
+            if (
+              normalized.includes('/react-big-calendar/') ||
+              normalized.includes('/date-fns/') ||
+              normalized.includes('/moment/')
+            ) {
+              return 'vendor-calendar';
             }
             if (
               normalized.includes('/recharts/') ||
@@ -39,10 +39,12 @@ export default defineConfig({
             if (normalized.includes('/lucide-react/')) {
               return 'vendor-icons';
             }
-            if (normalized.includes('@tanstack/')) {
+            if (normalized.includes('/@tanstack/')) {
               return 'vendor-query';
             }
-            return 'vendor-common';
+            if (normalized.includes('/react-router-dom/') || normalized.includes('/react-router/')) {
+              return 'vendor-router';
+            }
           }
         },
       },
@@ -52,12 +54,7 @@ export default defineConfig({
     port: 3000,
     open: false,
     host: true,
-    allowedHosts: [
-      'qualifier-massive-monologue.ngrok-free.dev',
-      '.ngrok-free.dev',
-      'localhost',
-      '127.0.0.1',
-    ],
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',

@@ -71,7 +71,13 @@ def test_phase5_engineer_workspace_timers_internal_qc_and_submit_gate(client, db
     assert len(body["internal_qc"]["items"]) == 7
     assert body["internal_qc"]["can_submit_to_qc"] is False
 
-    # 3. Start & Stop WBS breakdown timer -> updates actual_hours on WorkOrder & breakdown
+    # 3. Submit Morning Plan (Phase 13 gatekeeper), then Start & Stop WBS breakdown timer
+    mp = client.post(
+        "/api/v1/hr/worklogs/submit",
+        headers=eng_hdr,
+        json={"morning_plan": "Complete WBS breakdown and submit drawings for QC"},
+    )
+    assert mp.status_code in (200, 201), mp.text
     first_bd_id = body["breakdowns"][0]["id"]
     st = client.post(
         f"/api/v1/work-orders/{wo_active.id}/timer/start",

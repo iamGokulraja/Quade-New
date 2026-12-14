@@ -236,7 +236,7 @@ def test_strict_s3_paths_timers_qc_rejection_and_universal_notes(client, db_sess
     assert cli_up.status_code == 201, cli_up.text
     cli_doc = cli_up.json()
     assert cli_doc["folder_type"] == "input"
-    assert cli_doc["s3_key"] == "Apex_Hospitality-Tower_Suite/input/architectural_brief.pdf"
+    assert cli_doc["s3_key"] == "client_inputs/Apex_Hospitality-Tower_Suite/architectural_brief.pdf"
 
     # 2. Engineer upload without sheet_id is rejected (400)
     missing_sheet = client.post(
@@ -271,7 +271,7 @@ def test_strict_s3_paths_timers_qc_rejection_and_universal_notes(client, db_sess
     assert rev1.status_code == 201, rev1.text
     assert (
         rev1.json()["s3_key"]
-        == "Apex_Hospitality-Tower_Suite/project files/A-101/feature_wall_rev1.pdf"
+        == "engineer_submittals/Apex_Hospitality-Tower_Suite/A-101/feature_wall_rev1.pdf"
     )
 
     rev2 = client.post(
@@ -307,7 +307,13 @@ def test_strict_s3_paths_timers_qc_rejection_and_universal_notes(client, db_sess
     )
     assert unauth_timer.status_code == 403
 
-    # Assigned engineer starts timer
+    # Assigned engineer submits Morning Plan (Phase 13 gatekeeper), then starts timer
+    mp_eng1 = client.post(
+        "/api/v1/hr/worklogs/submit",
+        json={"morning_plan": "Draft Tower Suite feature wall shop drawings"},
+        headers=_auth(eng1),
+    )
+    assert mp_eng1.status_code in (200, 201), mp_eng1.text
     t_start = client.post(
         f"/api/v1/work-orders/{wo_id}/timer/start",
         headers=_auth(eng1),

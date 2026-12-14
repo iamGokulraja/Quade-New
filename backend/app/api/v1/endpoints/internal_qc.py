@@ -128,6 +128,11 @@ async def save_work_order_internal_qc(
         if st not in valid_statuses:
             raise HTTPException(status_code=400, detail=f"Invalid status '{item.status}'.")
         comment_clean = (item.comment or "").strip()
+        if st == "Fail" and not comment_clean:
+            raise HTTPException(
+                status_code=400,
+                detail=f"A comment is required when marking Internal QC item '{item.item_key}' as Fail.",
+            )
 
         existing = (
             db.query(InternalQCResult)

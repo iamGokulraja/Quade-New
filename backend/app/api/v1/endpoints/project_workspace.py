@@ -235,10 +235,21 @@ async def upload_project_workspace_file(
     root_prefix = f"{client_slug}-{project_slug}"
 
     if role_str == "client":
+        if (folder_type or "").strip().lower() == "project_files" or resolved_sheet_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Cross-zone upload blocked: Clients can only upload to client_inputs/.",
+            )
         resolved_folder = "input"
         clean_sheet = None
-        s3_key = f"{root_prefix}/input/{safe_file_name}"
+        # Zone 1: Client Input files are strictly isolated under client_inputs/
+        s3_key = f"client_inputs/{root_prefix}/{safe_file_name}"
     else:
+        if role_str == "engineer" and (folder_type or "").strip().lower() == "input":
+            raise HTTPException(
+                status_code=403,
+                detail="Cross-zone upload blocked: Engineers can only upload to engineer_submittals/.",
+            )
         # Engineer, Product Engineer, Team Lead, PM, or Admin
         if role_str == "engineer":
             # Verify Engineer is assigned to the project or at least one work order on the project
@@ -271,18 +282,20 @@ async def upload_project_workspace_file(
         if folder_type == "input" and role_str in {"admin"} and not resolved_sheet_id:
             resolved_folder = "input"
             clean_sheet = None
-            s3_key = f"{root_prefix}/input/{safe_file_name}"
+            # Zone 1: Client Input files are strictly isolated under client_inputs/
+            s3_key = f"client_inputs/{root_prefix}/{safe_file_name}"
         else:
             if not resolved_sheet_id:
                 raise HTTPException(
                     status_code=400,
-                    detail="sheet_id is required when uploading to project files.",
+                    detail="sheet_id is required when uploading to engineer submittals.",
                 )
             clean_sheet = _sanitize_segment(resolved_sheet_id, "")
             if not clean_sheet:
                 raise HTTPException(status_code=400, detail="Valid sheet_id is required.")
             resolved_folder = "project_files"
-            s3_key = f"{root_prefix}/project files/{clean_sheet}/{safe_file_name}"
+            # Zone 2: Engineer Submittals are strictly isolated under engineer_submittals/
+            s3_key = f"engineer_submittals/{root_prefix}/{clean_sheet}/{safe_file_name}"
 
     # Persist bytes to local mirror (never overwrites previous revision records)
     doc_id = str(uuid.uuid4())
@@ -557,6 +570,7 @@ async def move_project_workspace_file(
     old_key = pdoc.s3_key
 
     target_folder_type = (payload.target_folder_type or "").strip().lower()
+    current_is_client_input = (pdoc.folder_type or "").lower() == "input"
     if payload.folder_id:
         folder = (
             db.query(ProjectFolder)
@@ -569,18 +583,34 @@ async def move_project_workspace_file(
         )
         if not folder:
             raise HTTPException(status_code=404, detail="Target folder not found.")
-        pdoc.folder_type = "input" if folder.name == "01_CLIENT_INPUT" else "project_files"
+        dest_is_client_input = folder.name == "01_CLIENT_INPUT"
+        if current_is_client_input != dest_is_client_input:
+            raise HTTPException(
+                status_code=400,
+                detail="Client Input files (client_inputs/) and Engineer Submittals (engineer_submittals/) are strictly separated and cannot be moved across zones.",
+            )
+        pdoc.folder_type = "input" if dest_is_client_input else "project_files"
         pdoc.sheet_id = None if pdoc.folder_type == "input" else folder.name
         pdoc.s3_key = f"{folder.s3_prefix.rstrip('/')}/{pdoc.file_name}"
     elif target_folder_type == "input":
+        if not current_is_client_input:
+            raise HTTPException(
+                status_code=400,
+                detail="Engineer Submittals cannot be moved into Client Input (client_inputs/).",
+            )
         pdoc.folder_type = "input"
         pdoc.sheet_id = None
-        pdoc.s3_key = f"{root_prefix}/input/{pdoc.file_name}"
+        pdoc.s3_key = f"client_inputs/{root_prefix}/{pdoc.file_name}"
     elif target_folder_type == "project_files":
+        if current_is_client_input:
+            raise HTTPException(
+                status_code=400,
+                detail="Client Input files cannot be moved into Engineer Submittals (engineer_submittals/).",
+            )
         clean_sheet = _sanitize_segment(payload.target_sheet_id or "A-101", "A-101")
         pdoc.folder_type = "project_files"
         pdoc.sheet_id = clean_sheet
-        pdoc.s3_key = f"{root_prefix}/project files/{clean_sheet}/{pdoc.file_name}"
+        pdoc.s3_key = f"engineer_submittals/{root_prefix}/{clean_sheet}/{pdoc.file_name}"
     else:
         raise HTTPException(status_code=400, detail="target_folder_type must be 'input' or 'project_files'.")
 
@@ -634,6 +664,36 @@ class WorkOrderTimerStartPayload(BaseModel):
     notes: Optional[str] = None
 
 
+@router.get("/work-orders/{work_order_id}")
+async def get_work_order_by_id(
+    work_order_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return a single work order with the Phase 13 `can_start_work` Morning Plan flag."""
+    from app.api.v1.endpoints.admin_work_orders import _load_users_map, serialize_work_order
+    from app.api.v1.endpoints.hr_worklogs import has_submitted_morning_plan_today
+    from app.models.operations import WorkOrderBreakdown
+
+    wo = db.get(WorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(status_code=404, detail="Work order not found.")
+    if _normalize_role(current_user.role) == "client":
+        raise HTTPException(status_code=403, detail="Clients cannot access internal work orders.")
+
+    project = db.get(Project, wo.project_id)
+    users_map = _load_users_map(db, [wo])
+    breakdowns = (
+        db.query(WorkOrderBreakdown)
+        .filter(WorkOrderBreakdown.work_order_id == wo.id)
+        .order_by(WorkOrderBreakdown.sequence_order.asc())
+        .all()
+    )
+    payload = serialize_work_order(wo, [], users_map, project, breakdowns)
+    payload["can_start_work"] = has_submitted_morning_plan_today(db, current_user)
+    return payload
+
+
 @router.post("/work-orders/{work_order_id}/timer/start")
 async def start_work_order_timer_by_id(
     work_order_id: str,
@@ -641,6 +701,7 @@ async def start_work_order_timer_by_id(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    from app.api.v1.endpoints.hr_worklogs import require_morning_plan_for_work
     from app.models.operations import WorkOrderBreakdown
 
     wo = db.get(WorkOrder, work_order_id)
@@ -652,6 +713,8 @@ async def start_work_order_timer_by_id(
             status_code=403,
             detail="You are not authorized to start a timer on this work order.",
         )
+
+    require_morning_plan_for_work(db, current_user)
 
     # Prevent multiple active timers for the same user or duplicate active timer on the same work order
     active_for_user = (

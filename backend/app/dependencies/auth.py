@@ -84,6 +84,18 @@ def get_current_user(
     return user
 
 
+def require_internal_user(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Allow all internal employee roles; block external CLIENT role with HTTP 403."""
+    if _normalize_role(current_user.role) == "client":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature is restricted to internal employees.",
+        )
+    return current_user
+
+
 def require_role(allowed_roles: List[str]) -> Callable[..., User]:
     """Dependency factory requiring the authenticated user's role to match `allowed_roles`."""
     normalized_allowed = _expand_role_names(allowed_roles)

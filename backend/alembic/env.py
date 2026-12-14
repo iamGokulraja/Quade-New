@@ -11,7 +11,7 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 from app.core.config import settings  # noqa: E402
-from app.core.database import Base, engine as app_engine  # noqa: E402
+from app.core.database import Base, _to_sync_url, engine as app_engine  # noqa: E402
 import app.models  # noqa: F401, E402 - register all SQLAlchemy models onto Base.metadata
 
 config = context.config
@@ -23,10 +23,14 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
+    # During pytest/SQLite test runs, honor DATABASE_URL directly (never hit remote Neon)
+    db_url = os.getenv("DATABASE_URL", "")
+    if db_url.startswith("sqlite") or os.getenv("TESTING", "").lower() in ("1", "true", "yes"):
+        return _to_sync_url(db_url) if db_url else str(app_engine.url)
     # Neon best practice: prefer unpooled direct URL for DDL migrations
-    env_url = os.getenv("DATABASE_URL_UNPOOLED") or os.getenv("DATABASE_URL")
+    env_url = os.getenv("DATABASE_URL_UNPOOLED") or db_url
     if env_url:
-        return env_url
+        return _to_sync_url(env_url)
     cfg_url = config.get_main_option("sqlalchemy.url")
     if cfg_url and not cfg_url.startswith("sqlite:///./quade_connect.db"):
         return cfg_url

@@ -66,14 +66,31 @@ def test_phase4_5_drag_drop_file_move_and_sticky_notes(client, db_session, make_
         folder_type="input",
         sheet_id=None,
         file_name="Lobby_Plan.pdf",
-        s3_key="Phase45_Client-Workspace_Polish_Tower/input/Lobby_Plan.pdf",
+        s3_key="client_inputs/Phase45_Client-Workspace_Polish_Tower/Lobby_Plan.pdf",
         uploaded_by=admin_id,
     )
-    db_session.add(doc)
+    eng_doc = ProjectDocument(
+        project_id=proj.id,
+        folder_type="project_files",
+        sheet_id="A100",
+        file_name="Millwork_Submittal.pdf",
+        s3_key="engineer_submittals/Phase45_Client-Workspace_Polish_Tower/A100/Millwork_Submittal.pdf",
+        uploaded_by=pe_id,
+    )
+    db_session.add_all([doc, eng_doc])
     db_session.commit()
 
-    mv = client.patch(
+    # Client Input files must NOT be movable into Engineer Submittals (400)
+    blocked_mv = client.patch(
         f"/api/v1/projects/{proj.id}/files/{doc.id}/move",
+        headers=pe_hdr,
+        json={"target_folder_type": "project_files", "target_sheet_id": "A101"},
+    )
+    assert blocked_mv.status_code == 400, blocked_mv.text
+
+    # Engineer Submittal files CAN be moved across sheets
+    mv = client.patch(
+        f"/api/v1/projects/{proj.id}/files/{eng_doc.id}/move",
         headers=pe_hdr,
         json={"target_folder_type": "project_files", "target_sheet_id": "A101"},
     )
@@ -81,7 +98,7 @@ def test_phase4_5_drag_drop_file_move_and_sticky_notes(client, db_session, make_
     mv_body = mv.json()
     assert mv_body["folder_type"] == "project_files"
     assert mv_body["sheet_id"] == "A101"
-    assert "/project files/A101/Lobby_Plan.pdf" in mv_body["s3_key"]
+    assert "A101/Millwork_Submittal.pdf" in mv_body["s3_key"]
 
     # 2. Sticky Notes: create, list, enforce author/admin delete, and delete
     c1 = client.post(

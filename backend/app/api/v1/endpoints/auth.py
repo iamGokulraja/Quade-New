@@ -30,6 +30,7 @@ from app.models.item import Item
 from app.models.user import User, UserRole
 from app.models.workspace import Workspace
 from app.schemas.auth import (
+    ChangePasswordRequest,
     GoogleOAuthRequest,
     LoginRequest,
     RefreshTokenRequest,
@@ -44,16 +45,62 @@ from app.schemas.user import UserResponse
 router = APIRouter()
 
 
-def _issue_token_bundle(user: User) -> dict:
+def _resolve_user_roles(user: User, db: Optional[Session] = None) -> list[str]:
+    """Return deduplicated list of authorized roles for `user` (primary role + any RBAC user_roles)."""
+    primary = user.role.value if hasattr(user.role, "value") else str(user.role)
+    ordered = [primary]
+    seen = {primary.upper()}
+    if db is not None:
+        try:
+            from app.models.rbac import Role as RbacRole, UserRoleAssignment
+
+            rows = (
+                db.query(RbacRole.name)
+                .join(UserRoleAssignment, UserRoleAssignment.role_id == RbacRole.id)
+                .filter(UserRoleAssignment.user_id == user.id)
+                .all()
+            )
+            for (rname,) in rows:
+                if rname:
+                    up = str(rname).strip().upper()
+                    if up and up not in seen:
+                        seen.add(up)
+                        ordered.append(up)
+        except Exception:
+            pass
+    return ordered
+
+
+def _dashboard_url_for_role(role_str: str) -> str:
+    r = (role_str or "").strip().lower()
+    if r == "hr":
+        return "/dashboard/hr"
+    if r == "client":
+        return "/dashboard/client"
+    if r == "engineer":
+        return "/dashboard/engineer"
+    if r in {"qc", "qc_reviewer"}:
+        return "/dashboard/qc"
+    if r in {"product_engineer", "team_lead", "pm", "project_manager"}:
+        return "/dashboard/product-engineer"
+    return "/dashboard/admin"
+
+
+def _issue_token_bundle(user: User, db: Optional[Session] = None, active_role: Optional[str] = None) -> dict:
+    roles = _resolve_user_roles(user, db)
+    role_val = active_role or (user.role.value if hasattr(user.role, "value") else str(user.role))
     claims = {
         "sub": user.id,
-        "role": user.role.value,
+        "role": role_val,
+        "roles": roles,
         "org_id": user.organization_id,
     }
     return {
         "access_token": create_access_token(data=claims),
         "refresh_token": create_refresh_token(data=claims),
         "token_type": "bearer",
+        "roles": roles,
+        "must_change_password": bool(getattr(user, "must_change_password", False)),
         "user": user,
     }
 
@@ -376,9 +423,184 @@ def google_oauth_login(request: Request, req: GoogleOAuthRequest, db: Session = 
 
 
 @router.get("/me", response_model=UserResponse)
-def get_current_user_profile(current_user: User = Depends(get_current_user)):
-    """Protected route returning active authenticated user profile"""
+def get_current_user_profile(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Protected route returning active authenticated user profile with authorized roles."""
+    roles = _resolve_user_roles(current_user, db)
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "phone": current_user.phone,
+        "role": current_user.role,
+        "is_verified": current_user.is_verified,
+        "bio": current_user.bio,
+        "avatar_url": current_user.avatar_url,
+        "date_of_birth": current_user.date_of_birth,
+        "city": current_user.city,
+        "employee_code": current_user.employee_code,
+        "department": current_user.department,
+        "designation": current_user.designation,
+        "roles": roles,
+        "created_at": current_user.created_at,
+    }
+
+
+from pydantic import BaseModel, Field
+
+
+class SwitchRolePayload(BaseModel):
+    role: str = Field(..., min_length=1, max_length=64)
+
+
+@router.post("/switch-role")
+def switch_user_role(
+    payload: SwitchRolePayload,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Validate requested role against the user's authorized roles and issue a new JWT for that role."""
+    requested = (payload.role or "").strip().upper()
+    if not requested:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Role is required.")
+
+    authorized_roles = _resolve_user_roles(current_user, db)
+    authorized_upper = {r.upper() for r in authorized_roles}
+    # Allow QC <-> QC_REVIEWER alias matching
+    if requested == "QC" and "QC_REVIEWER" in authorized_upper:
+        requested = "QC_REVIEWER"
+    if requested not in authorized_upper:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"You are not authorized to access the '{requested}' portal.",
+        )
+
+    bundle = _issue_token_bundle(current_user, db=db, active_role=requested)
+    dashboard_url = _dashboard_url_for_role(requested)
+    log_audit_event(
+        db,
+        current_user,
+        action="auth.switch_role",
+        entity_type="user",
+        entity_id=current_user.id,
+        request=request,
+        detail={"selected_role": requested, "dashboard_url": dashboard_url},
+    )
+    db.commit()
+    return {
+        "access_token": bundle["access_token"],
+        "refresh_token": bundle["refresh_token"],
+        "token_type": "bearer",
+        "role": requested,
+        "roles": authorized_roles,
+        "dashboard_url": dashboard_url,
+    }
+
+
+class ProfileUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    phone: Optional[str] = Field(default=None, min_length=5, max_length=50)
+    bio: Optional[str] = Field(default=None, max_length=1000)
+    avatar_url: Optional[str] = Field(default=None, max_length=512)
+    date_of_birth: Optional[str] = Field(default=None, max_length=32)
+    city: Optional[str] = Field(default=None, max_length=120)
+
+
+@router.patch("/me", response_model=UserResponse)
+def update_current_user_profile(
+    payload: ProfileUpdatePayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update the authenticated user's profile (name, phone, bio, avatar_url)."""
+    if payload.name is not None and payload.name.strip():
+        current_user.name = payload.name.strip()
+    if payload.phone is not None and payload.phone.strip():
+        new_phone = payload.phone.strip()
+        if new_phone != current_user.phone:
+            dup = db.query(User).filter(User.phone == new_phone, User.id != current_user.id).first()
+            if dup:
+                raise HTTPException(status_code=400, detail="Phone number is already in use.")
+            current_user.phone = new_phone
+    if payload.bio is not None:
+        current_user.bio = payload.bio.strip() or None
+    if payload.avatar_url is not None:
+        current_user.avatar_url = payload.avatar_url.strip() or None
+    if payload.date_of_birth is not None:
+        current_user.date_of_birth = payload.date_of_birth.strip() or None
+    if payload.city is not None:
+        current_user.city = payload.city.strip() or None
+    db.commit()
+    db.refresh(current_user)
     return current_user
+
+
+@router.post("/me/avatar")
+async def upload_profile_avatar(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload user avatar to dedicated S3 `avatars/{user_id}/` folder (with local dev fallback)."""
+    import os
+    import uuid as _uuid
+    from pathlib import Path
+    from app.services.s3_service import _clean_segment, _get_s3_config, generate_presigned_download_url, get_s3_client
+
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        raise HTTPException(status_code=400, detail="No avatar image file provided.")
+
+    content_type = (getattr(upload, "content_type", None) or "image/png").lower()
+    if content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+        raise HTTPException(status_code=400, detail="Only JPEG, PNG, WEBP, and GIF avatars are supported.")
+
+    data = await upload.read()
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Avatar size exceeds 5 MB limit.")
+
+    safe_name = _clean_segment(os.path.basename(getattr(upload, "filename", None) or "avatar.png"), "avatar.png")
+    unique_name = f"{_uuid.uuid4().hex[:10]}_{safe_name}"
+    s3_key = f"avatars/{current_user.id}/{unique_name}"
+
+    avatar_url = ""
+    cfg = _get_s3_config()
+    ak = cfg.get("access_key") or ""
+    if ak and "EXAMPLE" not in ak:
+        try:
+            s3 = get_s3_client()
+            bucket = cfg["bucket"] or "quade-dev-files"
+            s3.put_object(Bucket=bucket, Key=s3_key, Body=data, ContentType=content_type)
+            avatar_url = str(generate_presigned_download_url(s3_key, expires_in=86400))
+        except Exception:
+            avatar_url = ""
+
+    if not avatar_url:
+        local_dir = Path(__file__).resolve().parents[4] / "uploads" / "avatars"
+        local_dir.mkdir(parents=True, exist_ok=True)
+        (local_dir / unique_name).write_bytes(data)
+        avatar_url = f"/api/v1/auth/avatars/{unique_name}"
+
+    current_user.avatar_url = avatar_url
+    db.commit()
+    db.refresh(current_user)
+    return {"avatar_url": avatar_url, "s3_key": s3_key}
+
+
+@router.get("/avatars/{filename}")
+def serve_local_avatar(filename: str):
+    import os
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+
+    path = Path(__file__).resolve().parents[4] / "uploads" / "avatars" / os.path.basename(filename)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Avatar not found.")
+    return FileResponse(path)
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -413,6 +635,35 @@ def refresh_access_token(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is disabled")
 
     return _issue_token_bundle(user)
+
+
+@router.post("/change-password", response_model=TokenResponse)
+def change_password_first_login(
+    request: Request,
+    req: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Change password (mandatory on first login after HR Excel onboarding, or anytime by user)."""
+    if not verify_password(req.current_password, current_user.password_hash):
+        raise HTTPException(status_code=400, detail="Current / temporary password is incorrect.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="New password must be different from your temporary password.")
+
+    current_user.password_hash = get_password_hash(req.new_password)
+    current_user.must_change_password = False
+    log_audit_event(
+        db,
+        current_user,
+        action="auth.password_changed",
+        entity_type="user",
+        entity_id=current_user.id,
+        request=request,
+        detail={"email": current_user.email},
+    )
+    db.commit()
+    db.refresh(current_user)
+    return _issue_token_bundle(current_user, db)
 
 
 @router.post("/logout")

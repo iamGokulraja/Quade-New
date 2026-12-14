@@ -624,3 +624,214 @@ async def submit_qc_101_review(
         "failed_count": len(failed_items),
         "work_order": serialize_work_order(wo, [], users_map, project, all_breakdowns),
     }
+
+
+# ---------------------------------------------------------------------------
+# QC Formula Settings (ported from QUADE CONNECT FormulaSettings)
+# ---------------------------------------------------------------------------
+
+QC_ERROR_CATEGORIES = [
+    {"key": "rfi_conflict_errors", "label": "RFI / Conflict Errors"},
+    {"key": "drawing_mismatch_errors", "label": "Drawing Mismatch Errors"},
+    {"key": "repeated_errors", "label": "Repeated Errors"},
+    {"key": "arch_drawing_mismatch_errors", "label": "Architectural Drawing Mismatch"},
+    {"key": "construction_errors", "label": "Construction / Joinery Errors"},
+    {"key": "spec_mismatch_errors", "label": "Spec / Finish Mismatch"},
+    {"key": "typical_errors", "label": "Typical Detail Errors"},
+]
+
+DEFAULT_QC_FORMULA = {
+    "name": "QUADE QC Formula v1",
+    "basic_categories": ["rfi_conflict_errors", "drawing_mismatch_errors"],
+    "basic_weight": 1.0,
+    "critical_weight": 3.0,
+    "density_method": "standard",
+    "density_scale_max": 4.0,
+    "decimal_precision": 2,
+    "a_plus_max": 0.5,
+    "a_max": 1.0,
+    "b_max": 2.0,
+    "c_max": 4.0,
+    "grade_score_map": {"A+": 100, "A": 90, "B": 75, "C": 55, "D": 35},
+    "project_agg_method": "equal_average",
+    "revision_month_rule": "latest_approved",
+}
+
+
+class QcFormulaSettingsPayload(BaseModel):
+    name: str = "QUADE QC Formula v1"
+    basic_categories: List[str] = ["rfi_conflict_errors", "drawing_mismatch_errors"]
+    basic_weight: float = 1.0
+    critical_weight: float = 3.0
+    density_method: str = "standard"
+    density_scale_max: float = 4.0
+    decimal_precision: int = 2
+    a_plus_max: float = 0.5
+    a_max: float = 1.0
+    b_max: float = 2.0
+    c_max: float = 4.0
+    grade_score_map: Dict[str, float] = {"A+": 100, "A": 90, "B": 75, "C": 55, "D": 35}
+    project_agg_method: str = "equal_average"
+    revision_month_rule: str = "latest_approved"
+    reason: Optional[str] = None
+
+
+def _serialize_qc_formula(row) -> Dict[str, Any]:
+    import json
+
+    if not row:
+        all_keys = [c["key"] for c in QC_ERROR_CATEGORIES]
+        basic = list(DEFAULT_QC_FORMULA["basic_categories"])
+        return {
+            **DEFAULT_QC_FORMULA,
+            "critical_categories": [k for k in all_keys if k not in basic],
+            "error_categories": QC_ERROR_CATEGORIES,
+            "reason": None,
+            "updated_at": None,
+        }
+    try:
+        basic = json.loads(row.basic_categories_json or "[]")
+    except Exception:
+        basic = list(DEFAULT_QC_FORMULA["basic_categories"])
+    try:
+        score_map = json.loads(row.grade_score_map_json or "{}")
+    except Exception:
+        score_map = dict(DEFAULT_QC_FORMULA["grade_score_map"])
+    all_keys = [c["key"] for c in QC_ERROR_CATEGORIES]
+    return {
+        "id": row.id,
+        "name": row.name,
+        "basic_categories": basic,
+        "critical_categories": [k for k in all_keys if k not in basic],
+        "error_categories": QC_ERROR_CATEGORIES,
+        "basic_weight": row.basic_weight,
+        "critical_weight": row.critical_weight,
+        "density_method": row.density_method,
+        "density_scale_max": row.density_scale_max,
+        "decimal_precision": row.decimal_precision,
+        "a_plus_max": row.a_plus_max,
+        "a_max": row.a_max,
+        "b_max": row.b_max,
+        "c_max": row.c_max,
+        "grade_score_map": score_map,
+        "project_agg_method": row.project_agg_method,
+        "revision_month_rule": row.revision_month_rule,
+        "reason": row.reason,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def _qc_role_key(user: User) -> str:
+    raw = user.role.value if hasattr(user.role, "value") else str(user.role or "")
+    return raw.strip().lower()
+
+
+@router.get("/qc/formula-settings")
+def get_qc_formula_settings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return active QC grading formula settings."""
+    from app.models.hr_social import QcFormulaSettings
+
+    role_key = _qc_role_key(current_user)
+    if role_key not in {"qc", "qc_reviewer", "admin", "hr"}:
+        raise HTTPException(status_code=403, detail="Only QC, Admin, or HR can view QC formula settings.")
+    org_id = getattr(current_user, "organization_id", None)
+    row = db.query(QcFormulaSettings).filter(QcFormulaSettings.organization_id == org_id).first()
+    return _serialize_qc_formula(row)
+
+
+@router.put("/qc/formula-settings")
+def update_qc_formula_settings(
+    payload: QcFormulaSettingsPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Update QC grading formula weights, error classifications, and thresholds."""
+    import json
+    from app.models.hr_social import QcFormulaSettings
+
+    role_key = _qc_role_key(current_user)
+    if role_key not in {"qc", "qc_reviewer", "admin"}:
+        raise HTTPException(status_code=403, detail="Only QC or Admin can modify QC formula settings.")
+    if payload.basic_weight < 0 or payload.critical_weight < 0:
+        raise HTTPException(status_code=400, detail="Weights must be non-negative.")
+    if not (0 < payload.a_plus_max < payload.a_max < payload.b_max < payload.c_max):
+        raise HTTPException(
+            status_code=400,
+            detail="Grade density thresholds must be strictly increasing (0 < A+ < A < B < C).",
+        )
+
+    org_id = getattr(current_user, "organization_id", None)
+    row = db.query(QcFormulaSettings).filter(QcFormulaSettings.organization_id == org_id).first()
+    if not row:
+        row = QcFormulaSettings(organization_id=org_id)
+        db.add(row)
+
+    row.name = payload.name.strip() or DEFAULT_QC_FORMULA["name"]
+    row.basic_categories_json = json.dumps(payload.basic_categories)
+    row.basic_weight = float(payload.basic_weight)
+    row.critical_weight = float(payload.critical_weight)
+    row.density_method = payload.density_method
+    row.density_scale_max = float(payload.density_scale_max)
+    row.decimal_precision = max(0, min(4, int(payload.decimal_precision)))
+    row.a_plus_max = float(payload.a_plus_max)
+    row.a_max = float(payload.a_max)
+    row.b_max = float(payload.b_max)
+    row.c_max = float(payload.c_max)
+    row.grade_score_map_json = json.dumps(payload.grade_score_map)
+    row.project_agg_method = payload.project_agg_method
+    row.revision_month_rule = payload.revision_month_rule
+    row.reason = (payload.reason or "").strip() or None
+    row.updated_by = current_user.id
+
+    record_audit(
+        db,
+        current_user,
+        action="qc.formula_settings_updated",
+        entity_type="qc_formula_settings",
+        entity_id=row.id or "default",
+        detail={"name": row.name, "reason": row.reason},
+    )
+    db.commit()
+    db.refresh(row)
+    return _serialize_qc_formula(row)
+
+
+@router.post("/qc/formula-settings/reset")
+def reset_qc_formula_settings(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Reset QC grading formula settings to defaults."""
+    import json
+    from app.models.hr_social import QcFormulaSettings
+
+    role_key = _qc_role_key(current_user)
+    if role_key not in {"qc", "qc_reviewer", "admin"}:
+        raise HTTPException(status_code=403, detail="Only QC or Admin can reset QC formula settings.")
+    org_id = getattr(current_user, "organization_id", None)
+    row = db.query(QcFormulaSettings).filter(QcFormulaSettings.organization_id == org_id).first()
+    if not row:
+        row = QcFormulaSettings(organization_id=org_id)
+        db.add(row)
+    row.name = DEFAULT_QC_FORMULA["name"]
+    row.basic_categories_json = json.dumps(DEFAULT_QC_FORMULA["basic_categories"])
+    row.basic_weight = DEFAULT_QC_FORMULA["basic_weight"]
+    row.critical_weight = DEFAULT_QC_FORMULA["critical_weight"]
+    row.density_method = DEFAULT_QC_FORMULA["density_method"]
+    row.density_scale_max = DEFAULT_QC_FORMULA["density_scale_max"]
+    row.decimal_precision = DEFAULT_QC_FORMULA["decimal_precision"]
+    row.a_plus_max = DEFAULT_QC_FORMULA["a_plus_max"]
+    row.a_max = DEFAULT_QC_FORMULA["a_max"]
+    row.b_max = DEFAULT_QC_FORMULA["b_max"]
+    row.c_max = DEFAULT_QC_FORMULA["c_max"]
+    row.grade_score_map_json = json.dumps(DEFAULT_QC_FORMULA["grade_score_map"])
+    row.project_agg_method = DEFAULT_QC_FORMULA["project_agg_method"]
+    row.revision_month_rule = DEFAULT_QC_FORMULA["revision_month_rule"]
+    row.reason = "Reset to default formula"
+    row.updated_by = current_user.id
+    db.commit()
+    db.refresh(row)
+    return _serialize_qc_formula(row)
