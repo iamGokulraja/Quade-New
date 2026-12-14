@@ -207,39 +207,6 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col text-white selection:bg-indigo-500 selection:text-white">
-      {/* ─── FIGMA 1:1 LIVE PROTOTYPE TOP BAR ─── */}
-      <div className="h-9 bg-[#0b0c10] border-b border-[#252530] px-4 flex items-center justify-between z-30 select-none text-[11px]">
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-0.5 rounded bg-[#302044] text-[#a98ae8] font-bold text-[10px] tracking-wider uppercase border border-[#a98ae8]/30">
-            FIGMA 1:1 LIVE PROTOTYPE
-          </span>
-          <span className="text-[#a5a3b2] font-medium hidden sm:inline">QuadeConnect PM Workspace</span>
-        </div>
-        <div className="flex items-center gap-1.5 font-medium">
-          <span className="px-3 py-1 rounded bg-[#a98ae8] text-[#101116] font-bold shadow-xs">
-            01 - Sign In
-          </span>
-          <Link
-            to="/dashboard/admin"
-            className="px-3 py-1 rounded bg-[#1e1e28] text-[#a5a3b2] hover:text-white hover:bg-[#252530] transition"
-          >
-            02 - Overview
-          </Link>
-          <Link
-            to="/dashboard/client"
-            className="px-3 py-1 rounded bg-[#1e1e28] text-[#a5a3b2] hover:text-white hover:bg-[#252530] transition"
-          >
-            03 - Clients
-          </Link>
-          <Link
-            to="/dashboard/hr"
-            className="px-3 py-1 rounded bg-[#1e1e28] text-[#d1beff] hover:text-white hover:bg-[#a98ae8]/30 transition"
-          >
-            04 - HR Portal
-          </Link>
-        </div>
-      </div>
-
       <div className="flex-1 flex flex-col md:flex-row">
       {/* ─── LEFT COLUMN: Figma Frame Marketing Graphic ─── */}
       <div className="hidden lg:flex lg:w-1/2 bg-gradient-to-br from-slate-900 via-indigo-950/70 to-slate-950 p-12 flex-col justify-between relative border-r border-slate-800/80 overflow-hidden">
