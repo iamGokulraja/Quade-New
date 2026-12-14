@@ -72,13 +72,14 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
         file.type || 'application/octet-stream'
       );
       if (presigned.upload_url && presigned.upload_url.startsWith('http')) {
-        await fetch(presigned.upload_url, {
+        const uploaded = await fetch(presigned.upload_url, {
           method: 'PUT',
           headers: { 'Content-Type': file.type || 'application/octet-stream' },
           body: file,
         });
+        if (!uploaded.ok) throw new Error(`S3 upload failed (${uploaded.status})`);
       }
-      onNotify(`Prepared S3 upload under ${presigned.s3_key}.`);
+      onNotify(`Uploaded "${file.name}" to S3 under ${presigned.s3_key}.`);
     } catch (err: any) {
       onNotify(err?.message || 'Folder upload failed.');
     } finally {
@@ -184,7 +185,7 @@ export default function ProjectFoldersPanel({ projectId, onNotify }: ProjectFold
                 className="px-3 py-1.5 rounded-lg bg-[#10b981] hover:bg-[#34d399] text-[#081510] font-extrabold inline-flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>{uploading ? 'Uploading...' : `Upload to "${selectedFolder.name}"`}</span>
+                <span>{uploading ? 'Uploading to S3...' : `Upload to "${selectedFolder.name}"`}</span>
               </button>
             </div>
           </div>

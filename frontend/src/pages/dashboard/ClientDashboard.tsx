@@ -806,10 +806,15 @@ export default function ClientDashboard() {
                     {notifications.length === 0 ? (
                       <div className="py-4 text-center text-slate-500">No notifications yet.</div>
                     ) : (
-                      notifications.slice(0, 8).map((n) => (
-                        <div key={n.id} className="py-2 space-y-0.5">
-                          <div className="font-medium text-white">{n.title}</div>
-                          {n.message && <div className="text-[11px] text-slate-400">{n.message}</div>}
+                      notifications.map((n) => (
+                        <div key={n.id} className={`py-2 px-2 space-y-0.5 ${n.is_read ? 'bg-slate-950/30' : 'bg-indigo-500/5'}`}>
+                          <div className={`font-medium ${n.is_read ? 'text-slate-300' : 'text-white'}`}>{n.title}</div>
+                          {n.message && <div className={`text-[11px] ${n.is_read ? 'text-slate-500' : 'text-slate-400'}`}>{n.message}</div>}
+                          {n.created_at && !Number.isNaN(new Date(n.created_at).getTime()) && (
+                            <div className="text-[10px] text-slate-500">
+                              {new Date(n.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}{n.is_read ? ' · Read' : ' · Unread'}
+                            </div>
+                          )}
                         </div>
                       ))
                     )}

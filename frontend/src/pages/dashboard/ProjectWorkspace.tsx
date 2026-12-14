@@ -936,7 +936,7 @@ export default function ProjectWorkspace() {
                       No notifications yet
                     </div>
                   ) : (
-                    notifications.slice(0, 10).map((n) => (
+                    notifications.map((n) => (
                       <div
                         key={n.id}
                         className={`p-2.5 rounded-md border text-xs ${
@@ -947,6 +947,11 @@ export default function ProjectWorkspace() {
                       >
                         <div className="font-medium">{n.title}</div>
                         {n.message && <div className="text-[11px] text-slate-400 mt-0.5">{n.message}</div>}
+                        {n.created_at && !Number.isNaN(new Date(n.created_at).getTime()) && (
+                          <div className="text-[10px] text-slate-500 mt-1">
+                            {new Date(n.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}{n.is_read ? ' · Read' : ' · Unread'}
+                          </div>
+                        )}
                       </div>
                     ))
                   )}
@@ -1855,7 +1860,7 @@ export default function ProjectWorkspace() {
                             className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-md text-xs inline-flex items-center gap-1.5 shrink-0"
                           >
                             <Upload className="w-3.5 h-3.5" />
-                            <span>{uploadingDrawing ? 'Uploading...' : 'Upload'}</span>
+                            <span>{uploadingDrawing ? 'Uploading to S3...' : 'Upload'}</span>
                           </button>
                         </div>
                       </div>

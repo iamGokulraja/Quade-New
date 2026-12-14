@@ -236,8 +236,6 @@ def permanently_delete_employee(
     target = db.get(User, user_id)
     if not target:
         raise HTTPException(status_code=404, detail="Employee not found.")
-    if target.id == current_user.id:
-        raise HTTPException(status_code=400, detail="You cannot permanently delete your own account.")
     if current_user.organization_id and target.organization_id != current_user.organization_id:
         raise HTTPException(status_code=403, detail="Cross-tenant user deletion denied.")
 
@@ -253,7 +251,43 @@ def permanently_delete_employee(
         "UPDATE users SET manager_id = NULL WHERE manager_id = :uid",
         "UPDATE org_teams SET team_lead_id = NULL WHERE team_lead_id = :uid",
         "UPDATE projects SET manager_id = NULL WHERE manager_id = :uid",
+        "UPDATE projects SET reviewed_by = NULL WHERE reviewed_by = :uid",
+        "UPDATE projects SET created_by = NULL WHERE created_by = :uid",
         "UPDATE work_orders SET assigned_engineer_id = NULL WHERE assigned_engineer_id = :uid",
+        "UPDATE work_orders SET assigned_to = NULL WHERE assigned_to = :uid",
+        "UPDATE work_orders SET created_by = NULL WHERE created_by = :uid",
+        "UPDATE project_members SET granted_by = NULL, assigned_by = NULL WHERE granted_by = :uid OR assigned_by = :uid",
+        "DELETE FROM project_members WHERE user_id = :uid",
+        "UPDATE project_client_shares SET shared_by = NULL WHERE shared_by = :uid",
+        "UPDATE oauth_tokens SET connected_by_user_id = NULL WHERE connected_by_user_id = :uid",
+        "DELETE FROM document_versions WHERE uploaded_by = :uid",
+        "DELETE FROM documents WHERE created_by = :uid",
+        "UPDATE drawings SET created_by = NULL WHERE created_by = :uid",
+        "UPDATE drawing_revisions SET created_by = NULL WHERE created_by = :uid",
+        "DELETE FROM rate_history WHERE created_by = :uid",
+        "DELETE FROM time_logs WHERE user_id = :uid",
+        "DELETE FROM customer_users WHERE user_id = :uid",
+        "DELETE FROM project_client_shares WHERE shared_by = :uid",
+        "DELETE FROM client_approvals WHERE client_user_id = :uid",
+        "DELETE FROM client_support_tickets WHERE user_id = :uid",
+        "UPDATE project_documents SET uploaded_by = NULL WHERE uploaded_by = :uid",
+        "UPDATE project_notes SET updated_by = NULL WHERE updated_by = :uid",
+        "UPDATE tasks SET assigned_user_id = NULL, created_by = NULL WHERE assigned_user_id = :uid OR created_by = :uid",
+        "UPDATE work_order_breakdowns SET assigned_engineer_id = NULL, assigned_qc_id = NULL WHERE assigned_engineer_id = :uid OR assigned_qc_id = :uid",
+        "UPDATE project_estimations SET updated_by = NULL, approved_by = NULL WHERE updated_by = :uid OR approved_by = :uid",
+        "UPDATE project_milestones SET assigned_to = NULL WHERE assigned_to = :uid",
+        "UPDATE project_updates SET author_id = NULL WHERE author_id = :uid",
+        "UPDATE project_approval_history SET actor_id = NULL WHERE actor_id = :uid",
+        "UPDATE client_profiles SET created_by = NULL WHERE created_by = :uid",
+        "UPDATE employee_enrollments SET assigned_by = NULL WHERE assigned_by = :uid",
+        "DELETE FROM project_reviews WHERE reviewer_id = :uid",
+        "DELETE FROM column_values WHERE item_id IN (SELECT i.id FROM items i JOIN groups g ON g.id = i.group_id JOIN boards b ON b.id = g.board_id JOIN workspaces w ON w.id = b.workspace_id WHERE w.owner_id = :uid OR b.created_by = :uid)",
+        "DELETE FROM messages WHERE channel_id IN (SELECT c.id FROM channels c JOIN workspaces w ON w.id = c.workspace_id WHERE w.owner_id = :uid) OR item_id IN (SELECT i.id FROM items i JOIN groups g ON g.id = i.group_id JOIN boards b ON b.id = g.board_id JOIN workspaces w ON w.id = b.workspace_id WHERE w.owner_id = :uid OR b.created_by = :uid)",
+        "DELETE FROM items WHERE group_id IN (SELECT g.id FROM groups g JOIN boards b ON b.id = g.board_id JOIN workspaces w ON w.id = b.workspace_id WHERE w.owner_id = :uid OR b.created_by = :uid)",
+        "DELETE FROM groups WHERE board_id IN (SELECT b.id FROM boards b JOIN workspaces w ON w.id = b.workspace_id WHERE w.owner_id = :uid OR b.created_by = :uid)",
+        "DELETE FROM boards WHERE created_by = :uid OR workspace_id IN (SELECT id FROM workspaces WHERE owner_id = :uid)",
+        "DELETE FROM channels WHERE workspace_id IN (SELECT id FROM workspaces WHERE owner_id = :uid)",
+        "DELETE FROM workspaces WHERE owner_id = :uid",
         "UPDATE leave_requests SET approved_by = NULL WHERE approved_by = :uid",
         "UPDATE worklog_plans SET ack_by = NULL WHERE ack_by = :uid",
         "UPDATE kpi_settings SET updated_by = NULL WHERE updated_by = :uid",
@@ -271,10 +305,7 @@ def permanently_delete_employee(
         "DELETE FROM notifications WHERE user_id = :uid",
     ]
     for stmt in cleanup_statements:
-        try:
-            db.execute(text(stmt), {"uid": target.id})
-        except Exception:
-            db.rollback()
+        db.execute(text(stmt), {"uid": target.id})
 
     target = db.get(User, user_id)
     if not target:
@@ -323,148 +354,6 @@ def update_employee_role(
     db.commit()
     db.refresh(target)
     return serialize_employee(target)
-
-
-@router.delete("/{user_id}")
-def permanently_delete_employee(
-    user_id: str,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["HR", "ADMIN"])),
-) -> dict:
-    """HR / Admin: permanently delete a person from QUADE CONNECT (hard delete, not deactivate)."""
-    from sqlalchemy import text
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-    if target.id == current_user.id:
-        raise HTTPException(status_code=400, detail="You cannot permanently delete your own account.")
-    if current_user.organization_id and target.organization_id != current_user.organization_id:
-        raise HTTPException(status_code=403, detail="Cross-tenant user deletion denied.")
-
-    deleted_info = {
-        "id": target.id,
-        "name": target.name,
-        "email": target.email,
-        "role": target.role.value if hasattr(target.role, "value") else str(target.role),
-    }
-
-    # Safely nullify optional references and remove user-owned child records so PostgreSQL FKs never block hard delete
-    cleanup_statements = [
-        "UPDATE users SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE org_teams SET team_lead_id = NULL WHERE team_lead_id = :uid",
-        "UPDATE projects SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE work_orders SET assigned_engineer_id = NULL WHERE assigned_engineer_id = :uid",
-        "UPDATE leave_requests SET approved_by = NULL WHERE approved_by = :uid",
-        "UPDATE worklog_plans SET ack_by = NULL WHERE ack_by = :uid",
-        "UPDATE kpi_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE qc_formula_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE public_holidays SET created_by = NULL WHERE created_by = :uid",
-        "DELETE FROM attendance_logs WHERE user_id = :uid",
-        "DELETE FROM leave_requests WHERE user_id = :uid",
-        "DELETE FROM daily_worklogs WHERE user_id = :uid",
-        "DELETE FROM worklog_plans WHERE user_id = :uid",
-        "DELETE FROM pm_worklog_entries WHERE user_id = :uid",
-        "DELETE FROM kpi_scores WHERE user_id = :uid",
-        "DELETE FROM assistant_messages WHERE user_id = :uid",
-        "DELETE FROM assistant_conversations WHERE user_id = :uid",
-        "DELETE FROM assistant_documents WHERE created_by = :uid",
-        "DELETE FROM notifications WHERE user_id = :uid",
-    ]
-    for stmt in cleanup_statements:
-        try:
-            db.execute(text(stmt), {"uid": target.id})
-        except Exception:
-            db.rollback()
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-
-    db.delete(target)
-    log_audit_event(
-        db,
-        current_user,
-        action="hr.user_permanently_deleted",
-        entity_type="user",
-        entity_id=deleted_info["id"],
-        request=request,
-        detail=deleted_info,
-    )
-    db.commit()
-    return {"deleted": True, **deleted_info}
-
-
-@router.delete("/{user_id}")
-def permanently_delete_employee(
-    user_id: str,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["HR", "ADMIN"])),
-) -> dict:
-    """HR / Admin: permanently delete a person from QUADE CONNECT (hard delete, not deactivate)."""
-    from sqlalchemy import text
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-    if target.id == current_user.id:
-        raise HTTPException(status_code=400, detail="You cannot permanently delete your own account.")
-    if current_user.organization_id and target.organization_id != current_user.organization_id:
-        raise HTTPException(status_code=403, detail="Cross-tenant user deletion denied.")
-
-    deleted_info = {
-        "id": target.id,
-        "name": target.name,
-        "email": target.email,
-        "role": target.role.value if hasattr(target.role, "value") else str(target.role),
-    }
-
-    # Safely nullify optional references and remove user-owned child records so PostgreSQL FKs never block hard delete
-    cleanup_statements = [
-        "UPDATE users SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE org_teams SET team_lead_id = NULL WHERE team_lead_id = :uid",
-        "UPDATE projects SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE work_orders SET assigned_engineer_id = NULL WHERE assigned_engineer_id = :uid",
-        "UPDATE leave_requests SET approved_by = NULL WHERE approved_by = :uid",
-        "UPDATE worklog_plans SET ack_by = NULL WHERE ack_by = :uid",
-        "UPDATE kpi_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE qc_formula_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE public_holidays SET created_by = NULL WHERE created_by = :uid",
-        "DELETE FROM attendance_logs WHERE user_id = :uid",
-        "DELETE FROM leave_requests WHERE user_id = :uid",
-        "DELETE FROM daily_worklogs WHERE user_id = :uid",
-        "DELETE FROM worklog_plans WHERE user_id = :uid",
-        "DELETE FROM pm_worklog_entries WHERE user_id = :uid",
-        "DELETE FROM kpi_scores WHERE user_id = :uid",
-        "DELETE FROM assistant_messages WHERE user_id = :uid",
-        "DELETE FROM assistant_conversations WHERE user_id = :uid",
-        "DELETE FROM assistant_documents WHERE created_by = :uid",
-        "DELETE FROM notifications WHERE user_id = :uid",
-    ]
-    for stmt in cleanup_statements:
-        try:
-            db.execute(text(stmt), {"uid": target.id})
-        except Exception:
-            db.rollback()
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-
-    db.delete(target)
-    log_audit_event(
-        db,
-        current_user,
-        action="hr.user_permanently_deleted",
-        entity_type="user",
-        entity_id=deleted_info["id"],
-        request=request,
-        detail=deleted_info,
-    )
-    db.commit()
-    return {"deleted": True, **deleted_info}
 
 
 @router.get("/import-template")
@@ -686,74 +575,3 @@ def update_employee_work_details(
     db.commit()
     db.refresh(target)
     return serialize_employee(target)
-
-
-@router.delete("/{user_id}")
-def permanently_delete_employee(
-    user_id: str,
-    request: Request,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["HR", "ADMIN"])),
-) -> dict:
-    """HR / Admin: permanently delete a person from QUADE CONNECT (hard delete, not deactivate)."""
-    from sqlalchemy import text
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-    if target.id == current_user.id:
-        raise HTTPException(status_code=400, detail="You cannot permanently delete your own account.")
-    if current_user.organization_id and target.organization_id != current_user.organization_id:
-        raise HTTPException(status_code=403, detail="Cross-tenant user deletion denied.")
-
-    deleted_info = {
-        "id": target.id,
-        "name": target.name,
-        "email": target.email,
-        "role": target.role.value if hasattr(target.role, "value") else str(target.role),
-    }
-
-    # Safely nullify optional references and remove user-owned child records so PostgreSQL FKs never block hard delete
-    cleanup_statements = [
-        "UPDATE users SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE org_teams SET team_lead_id = NULL WHERE team_lead_id = :uid",
-        "UPDATE projects SET manager_id = NULL WHERE manager_id = :uid",
-        "UPDATE work_orders SET assigned_engineer_id = NULL WHERE assigned_engineer_id = :uid",
-        "UPDATE leave_requests SET approved_by = NULL WHERE approved_by = :uid",
-        "UPDATE worklog_plans SET ack_by = NULL WHERE ack_by = :uid",
-        "UPDATE kpi_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE qc_formula_settings SET updated_by = NULL WHERE updated_by = :uid",
-        "UPDATE public_holidays SET created_by = NULL WHERE created_by = :uid",
-        "DELETE FROM attendance_logs WHERE user_id = :uid",
-        "DELETE FROM leave_requests WHERE user_id = :uid",
-        "DELETE FROM daily_worklogs WHERE user_id = :uid",
-        "DELETE FROM worklog_plans WHERE user_id = :uid",
-        "DELETE FROM pm_worklog_entries WHERE user_id = :uid",
-        "DELETE FROM kpi_scores WHERE user_id = :uid",
-        "DELETE FROM assistant_messages WHERE user_id = :uid",
-        "DELETE FROM assistant_conversations WHERE user_id = :uid",
-        "DELETE FROM assistant_documents WHERE created_by = :uid",
-        "DELETE FROM notifications WHERE user_id = :uid",
-    ]
-    for stmt in cleanup_statements:
-        try:
-            db.execute(text(stmt), {"uid": target.id})
-        except Exception:
-            db.rollback()
-
-    target = db.get(User, user_id)
-    if not target:
-        raise HTTPException(status_code=404, detail="Employee not found.")
-
-    db.delete(target)
-    log_audit_event(
-        db,
-        current_user,
-        action="hr.user_permanently_deleted",
-        entity_type="user",
-        entity_id=deleted_info["id"],
-        request=request,
-        detail=deleted_info,
-    )
-    db.commit()
-    return {"deleted": True, **deleted_info}

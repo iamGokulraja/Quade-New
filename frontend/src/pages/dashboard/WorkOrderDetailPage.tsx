@@ -659,7 +659,7 @@ export default function WorkOrderDetailPage() {
                           No notifications yet.
                         </div>
                       ) : (
-                        notifications.slice(0, 12).map((n) => {
+                        notifications.map((n) => {
                           const isQcRejected = (n.type || '').toUpperCase() === 'QC_REJECTED';
                           return (
                             <div
@@ -668,7 +668,6 @@ export default function WorkOrderDetailPage() {
                                 if (!n.is_read) {
                                   void notificationAPI.markRead(n.id).then(() => loadAll());
                                 }
-                                setShowNotifMenu(false);
                                 if (n.action_url && n.action_url.startsWith('/projects/')) {
                                   const targetUrl =
                                     isQcRejected && !n.action_url.includes('tab=')
@@ -687,6 +686,11 @@ export default function WorkOrderDetailPage() {
                             >
                               <div className="text-xs font-bold">{n.title}</div>
                               {n.message && <div className="text-[11px] mt-0.5">{n.message}</div>}
+                              {n.created_at && !Number.isNaN(new Date(n.created_at).getTime()) && (
+                                <div className="text-[10px] text-slate-500 mt-1">
+                                  {new Date(n.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}{n.is_read ? ' · Read' : ' · Unread'}
+                                </div>
+                              )}
                             </div>
                           );
                         })

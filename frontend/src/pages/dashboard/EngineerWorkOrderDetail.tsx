@@ -865,7 +865,7 @@ export default function EngineerWorkOrderDetail() {
                     <Upload className="w-7 h-7 text-indigo-400 mx-auto mb-2" />
                     <div className="text-xs font-medium text-white">
                       {uploadingFile
-                        ? 'Uploading shop drawing...'
+                        ? 'Uploading shop drawing to S3...'
                         : 'Drag & drop a Shop Drawing PDF here, or click to browse'}
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1">

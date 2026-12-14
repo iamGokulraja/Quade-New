@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   UserPlus,
   Users,
@@ -10,7 +11,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  authAPI,
   adminUsersAPI,
+  tokenManager,
   type AdminEmployeeRecord,
 } from '../../lib/api';
 
@@ -41,7 +44,9 @@ interface AdminUsersPageProps {
 }
 
 export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps) {
+  const navigate = useNavigate();
   const [employees, setEmployees] = useState<AdminEmployeeRecord[]>([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -77,6 +82,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
 
   useEffect(() => {
     void loadEmployees();
+    void authAPI.me().then((user) => setCurrentUserId(user.id)).catch(() => setCurrentUserId(null));
   }, [loadEmployees]);
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
@@ -116,9 +122,16 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
     setDeletingBusy(true);
     setError(null);
     try {
+      const signedInUser = await authAPI.me().catch(() => null);
+      const deletingSelf = signedInUser?.id === emp.id || currentUserId === emp.id;
       await adminUsersAPI.deleteUser(emp.id);
       setEmployees((prev) => prev.filter((row) => row.id !== emp.id));
       setDeletingEmp(null);
+      if (deletingSelf) {
+        tokenManager.clearAll();
+        navigate('/auth/login', { replace: true });
+        return;
+      }
       showToast(`Permanently deleted ${emp.name} (${emp.email}).`);
       onEmployeeChange?.();
     } catch (err) {
@@ -217,7 +230,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
               ) : employees.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-8 text-center text-[#8c8d9e]">
-                    No internal employees found. Click <strong>+ Add Employee</strong> to create one.
+                    No people yet. Click <strong>+ Add Employee</strong> to add the first person.
                   </td>
                 </tr>
               ) : (
@@ -297,6 +310,11 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
                 <strong className="text-white">{deletingEmp.name}</strong> ({deletingEmp.email})?
                 This action cannot be undone.
               </p>
+              {deletingEmp.id === currentUserId && (
+                <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                  This is your signed-in account. Deleting it will end your session and return you to login.
+                </p>
+              )}
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"

@@ -157,6 +157,7 @@ export interface HRPortalLayoutProps {
     action_url?: string | null;
     entity_type?: string | null;
     entity_id?: string | null;
+    created_at?: string | null;
   }>;
   notifOpen: boolean;
   setNotifOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -417,30 +418,36 @@ export default function HRPortalLayout({
                         No notifications yet.
                       </div>
                     ) : (
-                      notifications.slice(0, 10).map((n) => (
+                      notifications.map((n) => (
                         <button
                           key={n.id}
                           type="button"
                           onClick={async () => {
                             await onMarkOneRead(n.id);
-                            setNotifOpen(false);
                             if (n.action_url) {
                               navigate(n.action_url);
                             }
                           }}
                           className={`w-full text-left px-4 py-2.5 hover:bg-[#1c1e2e] transition-colors ${
-                            n.is_read ? 'opacity-60' : 'bg-[#a98ae8]/5'
+                            n.is_read ? 'bg-black/20' : 'bg-[#a98ae8]/5'
                           }`}
                         >
-                          <div className="text-xs font-medium text-white truncate flex items-center gap-1.5">
+                          <div className={`text-xs truncate flex items-center gap-1.5 ${n.is_read ? 'font-medium text-slate-300' : 'font-semibold text-white'}`}>
                             {!n.is_read && (
                               <span className="w-1.5 h-1.5 rounded-full bg-[#a98ae8] shrink-0" />
                             )}
                             <span className="truncate">{n.title}</span>
                           </div>
                           {n.message && (
-                            <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
+                            <div className={`text-[11px] mt-0.5 line-clamp-2 ${n.is_read ? 'text-slate-500' : 'text-slate-400'}`}>
                               {n.message}
+                            </div>
+                          )}
+                          {n.created_at && !Number.isNaN(new Date(n.created_at).getTime()) && (
+                            <div className="text-[10px] text-slate-500 mt-1">
+                              {new Date(n.created_at).toLocaleString('en-IN', {
+                                day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+                              })}{n.is_read ? ' · Read' : ' · Unread'}
                             </div>
                           )}
                         </button>

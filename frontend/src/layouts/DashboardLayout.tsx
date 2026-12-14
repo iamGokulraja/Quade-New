@@ -47,6 +47,14 @@ function normalizeRoleKey(raw?: string | null): string {
   return key || 'admin';
 }
 
+function formatNotificationTimestamp(value?: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+  });
+}
+
 function getCollaborationNavForRole(rawRole?: string | null): NavItem[] {
   const isClient = normalizeRoleKey(rawRole) === 'client';
   const isInternal = !isClient;
@@ -232,7 +240,7 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
 
   const { data: unifiedNotifs } = useQuery({
     queryKey: ['notifications', 'unified'],
-    queryFn: () => unifiedNotificationsAPI.get(false, 30),
+    queryFn: () => unifiedNotificationsAPI.get(true, 100),
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
@@ -566,13 +574,12 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                         No notifications yet.
                       </div>
                     ) : (
-                      notifications.slice(0, 10).map((n) => (
+                      notifications.map((n) => (
                         <button
                           key={n.id}
                           type="button"
                           onClick={async () => {
                             await handleMarkOneRead(n.id);
-                            setNotifOpen(false);
                             const targetUrl =
                               n.action_url ||
                               (n.entity_type === 'work_order' && n.entity_id
@@ -585,11 +592,11 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                             }
                           }}
                           className={`w-full text-left px-4 py-2.5 hover:bg-slate-800/50 transition-colors ${
-                            n.is_read ? 'opacity-60' : 'bg-indigo-500/5'
+                            n.is_read ? 'bg-slate-950/30' : 'bg-indigo-500/5'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <div className="text-xs font-medium text-white truncate flex items-center gap-1.5">
+                            <div className={`text-xs truncate flex items-center gap-1.5 ${n.is_read ? 'font-medium text-slate-300' : 'font-semibold text-white'}`}>
                               {!n.is_read && (
                                 <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                               )}
@@ -597,8 +604,13 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                             </div>
                           </div>
                           {n.message && (
-                            <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
+                            <div className={`text-[11px] mt-0.5 line-clamp-2 ${n.is_read ? 'text-slate-500' : 'text-slate-400'}`}>
                               {n.message}
+                            </div>
+                          )}
+                          {formatNotificationTimestamp(n.created_at) && (
+                            <div className="text-[10px] text-slate-500 mt-1">
+                              {formatNotificationTimestamp(n.created_at)}{n.is_read ? ' · Read' : ' · Unread'}
                             </div>
                           )}
                         </button>

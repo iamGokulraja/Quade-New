@@ -323,7 +323,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
         const entry = selectedFiles[slot.fileType];
         if (!entry?.file) continue;
 
-        setSubmitStage(`Uploading ${slot.fileType}: ${entry.fileName}...`);
+        setSubmitStage(`Uploading ${slot.fileType} to S3: ${entry.fileName}...`);
         setSelectedFiles((prev) => ({
           ...prev,
           [slot.fileType]: { ...prev[slot.fileType]!, uploadStatus: 'uploading', progress: 15 },

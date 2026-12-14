@@ -1064,7 +1064,7 @@ export default function AdminDashboard() {
                           className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                         >
                           <Upload className="w-3.5 h-3.5" />
-                          {uploadingDoc ? 'Uploading...' : 'Direct S3 Upload'}
+                          {uploadingDoc ? 'Uploading to S3...' : 'Direct S3 Upload'}
                         </button>
                       </div>
                     </div>
