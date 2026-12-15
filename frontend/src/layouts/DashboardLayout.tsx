@@ -150,9 +150,12 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
     return [
       { label: 'Overview', to: '/dashboard/qc', icon: LayoutDashboard, matchPaths: ['/dashboard/qc'] },
       { label: 'Projects', to: '/dashboard/qc?tab=projects', icon: FolderKanban },
-      { label: 'QC Review', to: '/dashboard/qc?tab=queue', icon: ClipboardCheck },
-      { label: 'QC Automation', to: '/dashboard/qc?tab=automation', icon: Cpu },
-      { label: 'QC Reports', to: '/dashboard/qc?tab=history', icon: History },
+      {
+        label: 'QC Review',
+        to: '/dashboard/qc?tab=queue',
+        icon: ClipboardCheck,
+        matchPaths: ['/dashboard/qc?tab=queue', '/dashboard/qc?tab=automation', '/dashboard/qc?tab=history'],
+      },
       { label: 'Formula Settings', to: '/dashboard/qc/formula-settings', icon: SlidersHorizontal, matchPaths: ['/dashboard/qc/formula-settings'] },
       { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
       { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
@@ -296,11 +299,11 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
 
   const isNavItemActive = (item: NavItem) => {
     const currentFull = `${location.pathname}${location.search}`;
+    if (item.matchPaths?.some((p) => (p.includes('?') ? currentFull.startsWith(p) : location.pathname === p && !location.search))) {
+      return true;
+    }
     if (item.to.includes('?')) {
       return currentFull === item.to;
-    }
-    if (item.matchPaths?.includes(location.pathname) && !location.search) {
-      return true;
     }
     return currentFull === item.to;
   };

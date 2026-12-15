@@ -33,9 +33,38 @@ export default function QCDashboard() {
   });
   const projects: ProjectRecord[] = projectsRes?.items ?? [];
 
+  const isQcHubTab = activeTab === 'queue' || activeTab === 'automation' || activeTab === 'history';
+
   return (
     <DashboardLayout title="QC Review Center">
       <div className="space-y-6">
+        {isQcHubTab && (
+          <div className="flex flex-wrap items-center gap-2 bg-[#141520] border border-[#25273a] rounded-xl p-2">
+            {[
+              { key: 'queue', label: 'QC Review', icon: ClipboardCheck },
+              { key: 'automation', label: 'QC Automation', icon: Cpu },
+              { key: 'history', label: 'QC Reports', icon: History },
+            ].map(({ key, label, icon: Icon }) => {
+              const active = activeTab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => navigate(`/dashboard/qc?tab=${key}`)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#a98ae8] text-[#101116]'
+                      : 'text-slate-300 hover:text-white hover:bg-[#101116]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {error && (
           <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
             Failed to load QC metrics: {(error as Error).message}
