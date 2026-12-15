@@ -2025,7 +2025,7 @@ export default function ClientDashboard() {
                     required
                     value={supportSubject}
                     onChange={(e) => setSupportSubject(e.target.value)}
-                    placeholder="e.g., Clarification on Boardroom Elevation EL-02 finish"
+                    placeholder=""
                     className="w-full bg-[#0b0d14] border border-slate-800 rounded-md px-3 py-2 text-white"
                   />
                 </div>

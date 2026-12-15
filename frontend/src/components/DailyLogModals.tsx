@@ -90,7 +90,7 @@ export function MorningCheckInModal({
               rows={4}
               value={plan}
               onChange={(e) => setPlan(e.target.value)}
-              placeholder="e.g., Complete 3D creation for WO-101 Reception Desk, run Internal QC on A-102, and resolve QC redlines..."
+              placeholder=""
               className="w-full rounded-lg bg-[#101116] border border-[#25273a] px-3 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#a98ae8]"
               autoFocus
             />

@@ -332,7 +332,7 @@ export default function PeoplePage() {
                   type="text"
                   value={empCode}
                   onChange={(e) => setEmpCode(e.target.value)}
-                  placeholder="e.g., QC-EMP-014"
+                  placeholder=""
                   className="w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#a98ae8]"
                 />
               </div>
@@ -342,7 +342,7 @@ export default function PeoplePage() {
                   type="text"
                   value={empDept}
                   onChange={(e) => setEmpDept(e.target.value)}
-                  placeholder="e.g., Millwork Engineering, Quality Control"
+                  placeholder=""
                   className="w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#a98ae8]"
                 />
               </div>
@@ -352,7 +352,7 @@ export default function PeoplePage() {
                   type="text"
                   value={empDesig}
                   onChange={(e) => setEmpDesig(e.target.value)}
-                  placeholder="e.g., Senior CAD Engineer"
+                  placeholder=""
                   className="w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-white focus:outline-none focus:border-[#a98ae8]"
                 />
               </div>

@@ -1007,7 +1007,7 @@ export default function EngineerDashboard() {
                     required
                     value={qTitle}
                     onChange={(e) => setQTitle(e.target.value)}
-                    placeholder="e.g., Clarify reception desk veneer finish thickness"
+                    placeholder=""
                     className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white focus:border-[#a98ae8] focus:outline-none"
                   />
                 </div>

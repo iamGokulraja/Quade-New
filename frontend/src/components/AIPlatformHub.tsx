@@ -601,7 +601,7 @@ export default function AIPlatformHub({ onNotify }: AIPlatformHubProps) {
                   required
                   value={ingTitle}
                   onChange={(e) => setIngTitle(e.target.value)}
-                  placeholder="e.g., SOP-108: Reception Desk LED Channel Routing"
+                  placeholder=""
                   className="w-full bg-[#1b1c2b] border border-[#2a2c40] rounded-lg px-3 py-2 text-white"
                 />
               </div>

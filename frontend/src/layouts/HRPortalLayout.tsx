@@ -487,28 +487,12 @@ export default function HRPortalLayout({
                     </div>
                   </div>
                   <Link
-                    to="/dashboard/hr"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-[#1c1e2e] hover:text-white"
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5 text-[#a98ae8]" />
-                    HR Dashboard
-                  </Link>
-                  <Link
                     to="/dashboard/profile"
                     onClick={() => setUserMenuOpen(false)}
                     className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-[#1c1e2e] hover:text-white"
                   >
                     <UserIcon className="w-3.5 h-3.5 text-slate-400" />
                     My Profile
-                  </Link>
-                  <Link
-                    to="/auth/select-role"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-300 hover:bg-[#1c1e2e] hover:text-white"
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400" />
-                    Switch Role
                   </Link>
                   <div className="my-1 border-t border-[#25273a]" />
                   <button

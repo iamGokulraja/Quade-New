@@ -378,7 +378,7 @@ export default function ProfilePage() {
                       type="text"
                       value={city}
                       onChange={(e) => setCity(e.target.value)}
-                      placeholder="e.g., Chennai, Bengaluru"
+                      placeholder=""
                       className="mt-1.5 w-full rounded-lg bg-[#101116] border border-[#25273a] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-blue-500"
                     />
                   ) : (

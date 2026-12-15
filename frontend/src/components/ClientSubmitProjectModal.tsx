@@ -560,7 +560,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g., Executive Boardroom & Reception Joinery"
+                      placeholder=""
                       className="w-full bg-[#0b0d14] border border-slate-800 rounded-md pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -582,7 +582,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                       required
                       value={clientContact}
                       onChange={(e) => setClientContact(e.target.value)}
-                      placeholder="e.g., Sophia Vance"
+                      placeholder=""
                       className="w-full bg-[#0b0d14] border border-slate-800 rounded-md pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -601,7 +601,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                       type="text"
                       value={clientCompany}
                       onChange={(e) => setClientCompany(e.target.value)}
-                      placeholder="e.g., Vance Architectural Group"
+                      placeholder=""
                       className="w-full bg-[#0b0d14] border border-slate-800 rounded-md pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -623,7 +623,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                       required
                       value={siteLocation}
                       onChange={(e) => setSiteLocation(e.target.value)}
-                      placeholder="e.g., Austin, TX"
+                      placeholder=""
                       className="w-full bg-[#0b0d14] border border-slate-800 rounded-md pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                     />
                   </div>
@@ -708,7 +708,7 @@ export const ClientSubmitProjectModal: React.FC<Props> = ({ isOpen, onClose, onS
                   type="text"
                   value={materialSpecs}
                   onChange={(e) => setMaterialSpecs(e.target.value)}
-                  placeholder="e.g., Rift-cut Walnut veneer, Brushed Brass inlay, Quartz countertop"
+                  placeholder=""
                   className="w-full bg-[#0b0d14] border border-slate-800 rounded-md px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
                 />
               </div>

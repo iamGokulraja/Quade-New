@@ -87,14 +87,7 @@ export default function HRDashboardPage() {
       <DailyQuoteBanner />
       <div className="space-y-5">
         {/* Quick Actions Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141520] border border-[#25273a] rounded-xl px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-white">HR Command Center</h2>
-            <p className="text-[11px] text-slate-400">
-              Monitor daily attendance, approve team leave, onboard new hires, and manage reporting structure.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={() => {
@@ -121,7 +114,6 @@ export default function HRDashboardPage() {
               <Download className="w-3.5 h-3.5 text-emerald-400" />
               <span>Download HR Reports</span>
             </Link>
-          </div>
         </div>
 
         {actionBanner && (

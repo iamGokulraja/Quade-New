@@ -379,7 +379,7 @@ export default function AdminUsersPage({ onEmployeeChange }: AdminUsersPageProps
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Elena Rostova"
+                  placeholder=""
                   className="w-full bg-[#0d0e15] border border-[#25273a] rounded-[8px] px-3 py-2 text-white"
                 />
               </div>

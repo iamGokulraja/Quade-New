@@ -963,7 +963,7 @@ export default function HierarchyPage() {
                   type="text"
                   value={newTeamName}
                   onChange={(e) => setNewTeamName(e.target.value)}
-                  placeholder="e.g., Engineering Team, CAD Team"
+                  placeholder=""
                   className="w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-slate-200"
                 />
               </div>

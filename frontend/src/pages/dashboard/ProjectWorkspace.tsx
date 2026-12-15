@@ -2735,7 +2735,7 @@ export default function ProjectWorkspace() {
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="e.g., All room elevations verified and QC-approved. Ready for client sign-off and fabrication release."
+                  placeholder=""
                   value={clientSubmittalNotes}
                   onChange={(e) => setClientSubmittalNotes(e.target.value)}
                   className="w-full bg-[#0b0d14] border border-slate-800 rounded-md px-3 py-2 text-white"

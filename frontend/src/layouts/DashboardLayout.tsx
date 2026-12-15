@@ -651,14 +651,6 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
                     <div className="text-[11px] text-slate-400 truncate">{displayEmail}</div>
                   </div>
                   <Link
-                    to="/dashboard"
-                    onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/60 hover:text-white"
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5" />
-                    My Dashboard
-                  </Link>
-                  <Link
                     to="/dashboard/profile"
                     onClick={() => setUserMenuOpen(false)}
                     className="flex items-center gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800/60 hover:text-white"

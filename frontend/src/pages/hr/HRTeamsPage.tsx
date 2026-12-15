@@ -215,7 +215,7 @@ export default function HRTeamsPage() {
               required
               value={teamName}
               onChange={(e) => setTeamName(e.target.value)}
-              placeholder="e.g., Millwork Shop Drawings - Team A"
+              placeholder=""
               className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] focus:border-[#a98ae8] text-sm text-white focus:outline-none"
             />
           </div>

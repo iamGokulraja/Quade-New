@@ -808,7 +808,7 @@ export default function EmployeeDashboard() {
                 <input
                   type="text"
                   required
-                  placeholder="e.g., Clarify countertop overhang support at Reception Desk"
+                  placeholder=""
                   value={qTitle}
                   onChange={(e) => setQTitle(e.target.value)}
                   className="w-full bg-[#1b1c2b] border border-[#2a2c40] rounded-lg px-3 py-2 text-white"

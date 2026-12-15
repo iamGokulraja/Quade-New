@@ -362,7 +362,7 @@ export default function CalendarPage() {
                   required
                   value={holidayName}
                   onChange={(e) => setHolidayName(e.target.value)}
-                  placeholder="e.g., Independence Day, Diwali"
+                  placeholder=""
                   className="w-full rounded-md bg-[#101116] border border-[#25273a] px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-[#a98ae8]"
                 />
               </div>

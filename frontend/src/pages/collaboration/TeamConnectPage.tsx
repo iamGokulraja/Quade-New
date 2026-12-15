@@ -1330,7 +1330,7 @@ export default function TeamConnectPage() {
                 <input
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
-                  placeholder="e.g. Millwork Site Team"
+                  placeholder=""
                   required
                   minLength={2}
                   className="w-full rounded-xl border border-[#25273a] bg-[#101116] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#a98ae8]"

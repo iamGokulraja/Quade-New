@@ -179,7 +179,7 @@ export default function CreateWorkOrderModal({
                 <input
                   type="text"
                   required
-                  placeholder="e.g., Main Lobby Reception"
+                  placeholder=""
                   value={roomName}
                   onChange={(e) => setRoomName(e.target.value)}
                   className="w-full bg-[#1b1c2b] border border-[#2a2c40] focus:border-[#a98ae8] focus:outline-none rounded-lg px-3 py-2 text-white transition"
@@ -342,7 +342,7 @@ export default function CreateWorkOrderModal({
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g., RFI-014"
+                    placeholder=""
                     value={rfiRef}
                     onChange={(e) => setRfiRef(e.target.value)}
                     className="w-full bg-[#1b1c2b] border border-[#2a2c40] rounded-lg px-3 py-2 text-white font-mono"

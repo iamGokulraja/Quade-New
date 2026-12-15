@@ -523,7 +523,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                       required
                       value={roomNumber}
                       onChange={(e) => setRoomNumber(e.target.value)}
-                      placeholder="e.g., RM-201"
+                      placeholder=""
                       className="w-full bg-[#141520] border border-slate-800 rounded-md px-2.5 py-1.5 text-white"
                     />
                   </div>
@@ -534,7 +534,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                       required
                       value={roomName}
                       onChange={(e) => setRoomName(e.target.value)}
-                      placeholder="e.g., Main Reception Lobby"
+                      placeholder=""
                       className="w-full bg-[#141520] border border-slate-800 rounded-md px-2.5 py-1.5 text-white"
                     />
                   </div>
@@ -582,7 +582,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                       required
                       value={blockMod}
                       onChange={(e) => setBlockMod(e.target.value)}
-                      placeholder="e.g., MOD-101"
+                      placeholder=""
                       className="w-full bg-[#141520] border border-slate-800 rounded-md px-2.5 py-1.5 text-white"
                     />
                   </div>
@@ -593,7 +593,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                       required
                       value={blockArchRef}
                       onChange={(e) => setBlockArchRef(e.target.value)}
-                      placeholder="e.g., DWG-201.01 Walnut Credenza"
+                      placeholder=""
                       className="w-full bg-[#141520] border border-slate-800 rounded-md px-2.5 py-1.5 text-white"
                     />
                   </div>
@@ -733,7 +733,7 @@ export const AdminReviewQueue: React.FC<AdminReviewQueueProps> = ({ onActionSucc
                   required
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
-                  placeholder="e.g., Missing signed CTA compliance attachment or incomplete PMWB room schedule..."
+                  placeholder=""
                   className="w-full bg-[#0b0d14] border border-slate-800 rounded-md p-2.5 text-xs text-white focus:outline-none focus:border-red-500"
                 />
 

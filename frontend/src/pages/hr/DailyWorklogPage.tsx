@@ -1226,7 +1226,7 @@ function ProjectManagerWorklogView({
                 required
                 value={form.activity}
                 onChange={(e) => setForm({ ...form, activity: e.target.value })}
-                placeholder="e.g., Client submittal coordination & TL milestone review"
+                placeholder=""
                 className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
               />
             </div>
