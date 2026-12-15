@@ -56,7 +56,7 @@ export default function HRReportsPage() {
       id: 'leaves',
       title: 'Monthly Leave Report',
       description:
-        'All Approved, Rejected, and Pending leaves for the selected month with Employee, Leave Type, Dates, Days, Status, Approver, plus Total Leaves & Mean Details at the bottom.',
+        'All Approved, Rejected, and Pending leaves for the selected month with Employee, Leave Type, Dates, Days, Status, Approver, plus Summary & Averages at the bottom.',
       icon: CalendarOff,
       accent: 'text-amber-400',
     },
@@ -64,7 +64,7 @@ export default function HRReportsPage() {
       id: 'attendance',
       title: 'Attendance Report',
       description:
-        'Monthly Excel with Employee, Email, Role, Days Present, Late Days, Total Hours Logged, Avg Hours/Day, plus Organization Totals & Mean Details at the bottom.',
+        'Monthly Excel with Employee, Email, Role, Days Present, Late Days, Total Hours Logged, Avg Hours/Day, plus Summary & Averages at the bottom.',
       icon: CalendarDays,
       accent: 'text-[#36c9c0]',
     },
@@ -72,7 +72,7 @@ export default function HRReportsPage() {
       id: 'qc-grades',
       title: 'QC Grades Report',
       description:
-        'Quality grades per employee with Assigned Work Orders, QC Approved/Total Reviews, Error Counts, QC Score, Letter Grade, and Team Mean Summary.',
+        'Quality grades per employee with Assigned Work Orders, QC Approved/Total Reviews, Error Counts, QC Score, Letter Grade, and Summary.',
       icon: ShieldCheck,
       accent: 'text-emerald-400',
     },
@@ -90,7 +90,7 @@ export default function HRReportsPage() {
             <div>
               <h2 className="text-base font-semibold text-slate-200">Enterprise HR &amp; Operations Reports</h2>
               <p className="text-xs text-slate-400">
-                Export formatted Excel (.xlsx) reports with auto-sized columns and end-of-sheet summary &amp; mean details.
+                Export formatted Excel (.xlsx) reports with auto-sized columns and end-of-sheet summary.
               </p>
             </div>
           </div>

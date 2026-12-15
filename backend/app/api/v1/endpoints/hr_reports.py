@@ -163,10 +163,10 @@ def _build_styled_workbook(
     else:
         next_row = start_data_row + len(rows) + 1
 
-    # Summary & Mean Details block at the bottom
+    # Summary block at the bottom
     if summary_rows:
         ws.merge_cells(f"A{next_row}:{last_col_letter}{next_row}")
-        s_hdr = ws.cell(row=next_row, column=1, value="SUMMARY & MEAN DETAILS")
+        s_hdr = ws.cell(row=next_row, column=1, value="SUMMARY")
         s_hdr.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
         s_hdr.fill = summary_hdr_fill
         s_hdr.alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -206,7 +206,7 @@ def _build_styled_workbook(
             if val is None:
                 continue
             # Ignore merged full-width banners
-            if row_idx in (1, 2) or str(val) == "SUMMARY & MEAN DETAILS" or str(val).startswith("No records found"):
+            if row_idx in (1, 2) or str(val) == "SUMMARY" or str(val).startswith("No records found"):
                 continue
             max_len = max(max_len, len(str(val)))
         ws.column_dimensions[col_letter].width = max(14, min(max_len + 5, 48))
@@ -307,10 +307,10 @@ def export_attendance_excel(
         ("Total Days Present (All Employees)", total_present_org),
         ("Total Late Days (All Employees)", total_late_org),
         ("Total Hours Logged (All Employees)", round(total_hours_org, 2)),
-        ("Mean Days Present per Employee", mean_days_present),
-        ("Mean Late Days per Employee", mean_late_days),
-        ("Mean Hours Logged per Employee", mean_hours_emp),
-        ("Mean Hours per Present Day", mean_hours_per_day),
+        ("Average Days Present per Employee", mean_days_present),
+        ("Average Late Days per Employee", mean_late_days),
+        ("Average Hours Logged per Employee", mean_hours_emp),
+        ("Average Hours per Present Day", mean_hours_per_day),
     ]
 
     wb = _build_styled_workbook(
@@ -344,7 +344,16 @@ def export_kpi_excel(
     month_label = f"{calendar.month_name[m]} {y}"
 
     # Reuse exact Team KPI Scores payload so columns match the UI table 1:1
-    data = get_team_kpi_scores(month=m, year=y, db=db, current_user=current_user)
+    data = get_team_kpi_scores(
+        month=m,
+        year=y,
+        employee_id=None,
+        role_filter=None,
+        team_id=None,
+        project_id=None,
+        db=db,
+        current_user=current_user,
+    )
     items = data.get("items", [])
 
     rows = []
@@ -385,7 +394,7 @@ def export_kpi_excel(
 
     summary_rows = [
         ("Total Employees Evaluated", emp_count),
-        ("Team Average (Mean) KPI Score", team_avg),
+        ("Team Average KPI Score", team_avg),
         ("Highest KPI Score", highest),
         ("Lowest KPI Score", lowest),
         ("Locked KPI Records", locked_cnt),
@@ -501,8 +510,8 @@ def export_leaves_excel(
         ("Total Approved Leave Days", approved_days),
         ("Total Rejected Leave Days", rejected_days),
         ("Total Leave Days (All Requests)", total_days_all),
-        ("Mean Days per Leave Request", mean_days_all),
-        ("Mean Days per Approved Leave", mean_days_approved),
+        ("Average Days per Leave Request", mean_days_all),
+        ("Average Days per Approved Leave", mean_days_approved),
         ("Approval Rate (%)", approval_rate),
     ]
 
@@ -584,7 +593,7 @@ def export_qc_grades_excel(
         ("Total QC Approved Reviews", total_approved),
         ("Total QC Reviews", total_reviews),
         ("Total Error Count", total_errors),
-        (f"Mean QC Score (out of {qc_weight:g})", mean_qc_score),
+        (f"Average QC Score (out of {qc_weight:g})", mean_qc_score),
     ]
 
     wb = _build_styled_workbook(
