@@ -345,7 +345,7 @@ export default function App() {
       <Route
         path="/dashboard/employee/worklogs"
         element={
-          <ProtectedRoute allowedRoles={['engineer', 'user', 'team_lead', 'project_manager', 'pm', 'product_engineer']}>
+          <ProtectedRoute allowedRoles={['engineer', 'user', 'qc_reviewer', 'qc', 'team_lead', 'project_manager', 'pm', 'product_engineer']}>
             <DailyWorklogPage />
           </ProtectedRoute>
         }
@@ -397,7 +397,7 @@ export default function App() {
       <Route
         path="/dashboard/hr/worklogs"
         element={
-          <ProtectedRoute allowedRoles={['engineer', 'user', 'team_lead', 'project_manager', 'pm', 'product_engineer']}>
+          <ProtectedRoute allowedRoles={['engineer', 'user', 'qc_reviewer', 'qc', 'team_lead', 'project_manager', 'pm', 'product_engineer']}>
             <DailyWorklogPage />
           </ProtectedRoute>
         }

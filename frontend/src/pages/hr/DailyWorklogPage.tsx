@@ -3,35 +3,36 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ClipboardList,
   Clock,
   Copy,
+  History,
   MessageSquare,
-  Pencil,
   Plus,
-  Save,
+  Search,
   Send,
   Trash2,
   Users,
-  X,
 } from 'lucide-react';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import {
   hrWorklogsAPI,
   projectAPI,
   tokenManager,
-  type PmWorklogEntryRecord,
   type ProjectRecord,
+  type WorklogHistoryItem,
   type WorklogPlanRecord,
   type WorklogSlotRow,
 } from '../../lib/api';
 
 const PRIORITIES: Array<{ key: WorklogSlotRow['priority']; label: string; border: string; bar: string; text: string }> = [
-  { key: 'urgent', label: 'Urgent', border: 'border-l-red-500', bar: 'bg-red-500', text: 'text-red-400' },
-  { key: 'high', label: 'High', border: 'border-l-orange-400', bar: 'bg-orange-400', text: 'text-orange-300' },
-  { key: 'normal', label: 'Normal', border: 'border-l-blue-500', bar: 'bg-blue-500', text: 'text-blue-300' },
+  { key: 'urgent', label: 'Urgent', border: 'border-l-rose-500', bar: 'bg-rose-500', text: 'text-rose-400' },
+  { key: 'high', label: 'High', border: 'border-l-amber-400', bar: 'bg-amber-400', text: 'text-amber-300' },
+  { key: 'normal', label: 'Normal', border: 'border-l-[#a98ae8]', bar: 'bg-[#a98ae8]', text: 'text-[#cbb5f5]' },
   { key: 'low', label: 'Low', border: 'border-l-slate-500', bar: 'bg-slate-500', text: 'text-slate-400' },
 ];
 
@@ -50,13 +51,6 @@ const REASON_CHIPS = [
   'Pending QC feedback',
 ];
 
-const PM_STATUSES = [
-  { key: 'planned', label: 'Planned', cls: 'border-slate-600 bg-slate-700/40 text-slate-300' },
-  { key: 'in_progress', label: 'In progress', cls: 'border-blue-500/30 bg-blue-500/10 text-blue-200' },
-  { key: 'completed', label: 'Completed', cls: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' },
-  { key: 'blocked', label: 'Blocked', cls: 'border-rose-500/30 bg-rose-500/10 text-rose-200' },
-];
-
 const DAY_START = 8 * 60 + 30;
 const DAY_END = 17 * 60 + 30;
 
@@ -71,11 +65,6 @@ function shiftDate(iso: string, delta: number): string {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() + delta);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function mondayOf(iso: string): string {
-  const d = new Date(`${iso}T12:00:00`);
-  return shiftDate(iso, -((d.getDay() + 6) % 7));
 }
 
 function toMin(t?: string): number | null {
@@ -98,6 +87,33 @@ function fmt12(t?: string): string {
   const ampm = hRaw >= 12 ? 'PM' : 'AM';
   const h = hRaw % 12 || 12;
   return `${h}:${String(m || 0).padStart(2, '0')} ${ampm}`;
+}
+
+function normalizeRoleKey(raw?: string | null): string {
+  const k = (raw || '').trim().toLowerCase();
+  if (k === 'pm' || k === 'product_engineer') return 'project_manager';
+  if (k === 'qc_reviewer') return 'qc';
+  return k || 'engineer';
+}
+
+function formatRoleLabel(raw?: string | null): string {
+  const k = normalizeRoleKey(raw);
+  if (k === 'project_manager') return 'Project Manager';
+  if (k === 'team_lead') return 'Team Lead';
+  if (k === 'qc') return 'QC';
+  if (k === 'engineer' || k === 'user') return 'Employee';
+  return k.replace('_', ' ');
+}
+
+function formatLongDate(iso: string): string {
+  const d = new Date(`${iso}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 }
 
 function buildDefaultDay(carryForward: WorklogSlotRow[]): WorklogSlotRow[] {
@@ -179,35 +195,17 @@ function buildDefaultDay(carryForward: WorklogSlotRow[]): WorklogSlotRow[] {
   return slots;
 }
 
-function normalizeRoleKey(raw?: string | null): string {
-  const k = (raw || '').trim().toLowerCase();
-  if (k === 'pm') return 'project_manager';
-  if (k === 'qc_reviewer') return 'qc';
-  return k || 'engineer';
-}
-
-function formatLongDate(iso: string): string {
-  const d = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
 export default function DailyWorklogPage() {
   const role = normalizeRoleKey(tokenManager.getUserRole());
   const today = istDate();
   const tomorrow = istDate(1);
 
-  const isExcludedRole = role === 'admin' || role === 'hr' || role === 'client' || role === 'qc';
-  const isPM = role === 'project_manager' || role === 'product_engineer';
+  // Admin, HR, and Client do not have Worklogs
+  const isExcludedRole = role === 'admin' || role === 'hr' || role === 'client';
+  const isPM = role === 'project_manager';
   const isTeamLead = role === 'team_lead';
-  const isManager = isPM || isTeamLead;
 
-  const [tab, setTab] = useState<'mine' | 'team'>(isPM ? 'team' : 'mine');
+  const [tab, setTab] = useState<'mine' | 'team' | 'history'>('mine');
   const [selectedDate, setSelectedDate] = useState(today);
 
   const { data: projectsRes } = useQuery({
@@ -218,14 +216,24 @@ export default function DailyWorklogPage() {
   });
   const projects: ProjectRecord[] = projectsRes?.items || [];
 
+  const planQ = useQuery({
+    queryKey: ['hr', 'worklogs', 'plan', selectedDate],
+    queryFn: () => hrWorklogsAPI.getPlan(selectedDate),
+    enabled: !isExcludedRole,
+    staleTime: 10_000,
+  });
+
+  // PM, Team Lead, or QC Lead with direct reports can view team submissions & team history
+  const canViewTeam = isPM || isTeamLead || Boolean(planQ.data?.can_view_team);
+
   if (isExcludedRole) {
     return (
       <DashboardLayout title="Daily Worklog">
-        <div className="bg-[#111C32] border border-slate-700/70 rounded-2xl p-8 text-center max-w-lg mx-auto mt-10">
+        <div className="bg-[#141520] border border-[#25273a] rounded-xl p-8 text-center max-w-lg mx-auto mt-10">
           <ClipboardList className="w-10 h-10 text-slate-500 mx-auto mb-3" />
           <h2 className="text-base font-bold text-white">Daily Worklog Not Applicable</h2>
           <p className="text-xs text-slate-400 mt-2">
-            Daily Worklogs follow the engineering reporting hierarchy and are available only for Employees, Team Leads, and Project Managers / Product Engineers.
+            Daily Worklogs are available for Employees, QC, Team Leads, and Project Managers.
           </p>
         </div>
       </DashboardLayout>
@@ -233,16 +241,35 @@ export default function DailyWorklogPage() {
   }
 
   const teamTabLabel = isPM
-    ? 'Team Lead Worklogs & Pulses'
-    : "My Team's Worklogs & Pulses";
+    ? 'Team Lead Submissions'
+    : isTeamLead
+    ? "My Team's Submissions"
+    : 'QC Team Submissions';
+
+  const subtitleText = isPM
+    ? 'Submit your daily worklog or review your reporting Team Leads.'
+    : isTeamLead
+    ? 'Submit your daily worklog to your Project Manager & review your reporting team.'
+    : role === 'qc'
+    ? canViewTeam
+      ? 'Submit your daily worklog & review your reporting QC team.'
+      : 'Submit your daily worklog to your QC Lead.'
+    : 'Submit your daily worklog to your Team Lead.';
+
+  const tabBtnCls = (active: boolean) =>
+    `inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+      active
+        ? 'bg-[#a98ae8] text-[#101116] shadow-sm'
+        : 'bg-[#141520] border border-[#25273a] text-slate-300 hover:border-[#a98ae8]/50 hover:text-white'
+    }`;
 
   return (
     <DashboardLayout title="Daily Worklog">
       <div className="space-y-5">
-        {/* Prominent Top Date Bar (for Employees, Team Leads, and Project Managers) */}
-        <div className="bg-[#111C32] border border-slate-700/70 rounded-2xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+        {/* Top Date & Context Header */}
+        <div className="bg-[#141520] border border-[#25273a] rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-300 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#a98ae8]/15 border border-[#a98ae8]/35 flex items-center justify-center text-[#cbb5f5] shrink-0">
               <Calendar className="w-5 h-5" />
             </div>
             <div>
@@ -250,125 +277,117 @@ export default function DailyWorklogPage() {
                 {formatLongDate(selectedDate)}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-400">
-                <span className="inline-flex items-center gap-1 text-blue-300 font-medium">
+                <span className="inline-flex items-center gap-1 text-[#cbb5f5] font-medium">
                   <Clock className="w-3.5 h-3.5" />
-                  Daily Morning Submission: 9:00 AM IST
+                  Daily Submission: 9:00 AM IST
                 </span>
                 <span>·</span>
-                <span>
-                  {isPM
-                    ? 'Review your reporting Team Leads or log your PM work'
-                    : isTeamLead
-                    ? 'Submit to your Project Manager & review your reporting Employees'
-                    : 'Submit your daily plan to your Team Lead'}
-                </span>
+                <span>{subtitleText}</span>
               </div>
             </div>
           </div>
 
-          {/* Date Picker + Previous / Today / Tomorrow Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedDate((d) => shiftDate(d, -1))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700 text-xs text-slate-200 hover:border-blue-500"
-              title="Previous day"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              Prev
-            </button>
-            <input
-              type="date"
-              aria-label="Worklog Date"
-              value={selectedDate}
-              max={tomorrow}
-              onChange={(e) => setSelectedDate(e.target.value || today)}
-              className="px-3 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={selectedDate >= tomorrow}
-              onClick={() => setSelectedDate((d) => (d < tomorrow ? shiftDate(d, 1) : d))}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700 text-xs text-slate-200 hover:border-blue-500 disabled:opacity-40"
-              title="Next day"
-            >
-              Next
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(today)}
-              className={`rounded-full border px-3.5 py-1 text-xs font-semibold transition ${
-                selectedDate === today
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-slate-700 text-slate-400 hover:text-white'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(tomorrow)}
-              className={`rounded-full border px-3.5 py-1 text-xs font-semibold transition ${
-                selectedDate === tomorrow
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-slate-700 text-slate-400 hover:text-white'
-              }`}
-            >
-              Tomorrow
-            </button>
-          </div>
+          {tab !== 'history' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedDate((d) => shiftDate(d, -1))}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-slate-200 hover:border-[#a98ae8]"
+                title="Previous day"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Prev
+              </button>
+              <input
+                type="date"
+                aria-label="Worklog Date"
+                value={selectedDate}
+                max={tomorrow}
+                onChange={(e) => setSelectedDate(e.target.value || today)}
+                className="px-3 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs font-medium text-white focus:border-[#a98ae8] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={selectedDate >= tomorrow}
+                onClick={() => setSelectedDate((d) => (d < tomorrow ? shiftDate(d, 1) : d))}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-slate-200 hover:border-[#a98ae8] disabled:opacity-40"
+                title="Next day"
+              >
+                Next
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(today)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  selectedDate === today
+                    ? 'border-[#a98ae8]/60 bg-[#a98ae8]/20 text-[#e1d4fb]'
+                    : 'border-[#25273a] text-slate-400 hover:text-white'
+                }`}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(tomorrow)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                  selectedDate === tomorrow
+                    ? 'border-[#a98ae8]/60 bg-[#a98ae8]/20 text-[#e1d4fb]'
+                    : 'border-[#25273a] text-slate-400 hover:text-white'
+                }`}
+              >
+                Tomorrow
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Role-Aware Tab Bar (Team Lead & PM only) */}
-        {isManager && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('mine')}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                tab === 'mine'
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                  : 'bg-[#17243D] text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              <ClipboardList className="w-4 h-4" />
-              My Worklog
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('team')}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                tab === 'team'
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                  : 'bg-[#17243D] text-slate-300 hover:bg-slate-700'
-              }`}
-            >
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setTab('mine')} className={tabBtnCls(tab === 'mine')}>
+            <ClipboardList className="w-4 h-4" />
+            My Worklog
+          </button>
+          {canViewTeam && (
+            <button type="button" onClick={() => setTab('team')} className={tabBtnCls(tab === 'team')}>
               <Users className="w-4 h-4" />
               {teamTabLabel}
             </button>
-          </div>
+          )}
+          <button type="button" onClick={() => setTab('history')} className={tabBtnCls(tab === 'history')}>
+            <History className="w-4 h-4" />
+            Worklog History
+          </button>
+        </div>
+
+        {/* Active View */}
+        {tab === 'mine' && (
+          <UnifiedWorklogView
+            role={role}
+            projects={projects}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
+            planData={planQ.data}
+            isLoading={planQ.isLoading}
+          />
         )}
 
-        {/* Main View */}
-        {tab === 'team' && isManager ? (
+        {tab === 'team' && canViewTeam && (
           <TeamSubmissionsView
             date={selectedDate}
             onSelectDate={setSelectedDate}
             isPM={isPM}
           />
-        ) : isPM ? (
-          <ProjectManagerWorklogView
-            projects={projects}
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-          />
-        ) : (
-          <EmployeeWorklogView
-            role={role}
-            projects={projects}
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
+        )}
+
+        {tab === 'history' && (
+          <WorklogHistoryTable
+            canViewTeam={canViewTeam}
+            isPM={isPM}
+            onOpenDate={(d) => {
+              setSelectedDate(d);
+              setTab('mine');
+            }}
           />
         )}
       </div>
@@ -377,48 +396,54 @@ export default function DailyWorklogPage() {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   1. Employee & Team Lead View: 8:30–5:30 WorklogSheet + 10-Second Pulse
+   1. Unified Worklog Template (Employee, QC, Team Lead, Project Manager)
    ───────────────────────────────────────────────────────────────────────────── */
-function EmployeeWorklogView({
+function UnifiedWorklogView({
   role,
   projects,
   selectedDate,
   setSelectedDate,
+  planData,
+  isLoading,
 }: {
   role: string;
   projects: ProjectRecord[];
   selectedDate: string;
   setSelectedDate: (d: string) => void;
+  planData?: Awaited<ReturnType<typeof hrWorklogsAPI.getPlan>>;
+  isLoading: boolean;
 }) {
   const queryClient = useQueryClient();
   const today = istDate();
   const [rows, setRows] = useState<WorklogSlotRow[]>([]);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const planQ = useQuery({
-    queryKey: ['hr', 'worklogs', 'plan', selectedDate],
-    queryFn: () => hrWorklogsAPI.getPlan(selectedDate),
-    staleTime: 10_000,
-  });
-
-  const plan = planQ.data?.plan || null;
-  const previousPlan = planQ.data?.previous_plan || null;
-  const carryForward = planQ.data?.carry_forward || [];
-  const recentDates = planQ.data?.recent_dates || [];
-  const reportingManager = planQ.data?.reporting_manager || null;
+  const plan = planData?.plan || null;
+  const previousPlan = planData?.previous_plan || null;
+  const carryForward = planData?.carry_forward || [];
+  const recentDates = planData?.recent_dates || [];
+  const reportingManager = planData?.reporting_manager || null;
   const isPastDate = selectedDate < today;
   const locked = Boolean(plan?.pulse_sent_at) || isPastDate;
-  const bossTitle = role === 'team_lead' ? 'Project Manager / Product Engineer' : 'Team Lead';
+
+  const bossTitle =
+    role === 'project_manager'
+      ? 'Admin'
+      : role === 'team_lead'
+      ? 'Project Manager'
+      : role === 'qc'
+      ? 'QC Lead'
+      : 'Team Lead';
   const boss = reportingManager?.name ? `${bossTitle} (${reportingManager.name})` : bossTitle;
 
   useEffect(() => {
-    if (planQ.isLoading) return;
+    if (isLoading) return;
     if (plan && plan.rows.length > 0) {
       setRows(plan.rows);
     } else {
       setRows(buildDefaultDay(carryForward));
     }
-  }, [planQ.data?.plan_date, plan?.id, plan?.updated_at, planQ.isLoading]);
+  }, [planData?.plan_date, plan?.id, plan?.updated_at, isLoading]);
 
   const saveMutation = useMutation({
     mutationFn: (submit: boolean) =>
@@ -427,13 +452,15 @@ function EmployeeWorklogView({
       setBanner({
         type: 'ok',
         text: submit
-          ? `Plan sent to your ${boss}! Your Morning Plan gatekeeper is unlocked.`
+          ? role === 'project_manager'
+            ? 'Daily worklog submitted successfully.'
+            : `Worklog submitted to your ${boss}.`
           : 'Draft saved.',
       });
       void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs'] });
     },
     onError: (err: Error) => {
-      setBanner({ type: 'err', text: err.message || 'Could not save plan.' });
+      setBanner({ type: 'err', text: err.message || 'Could not save worklog.' });
     },
   });
 
@@ -461,7 +488,7 @@ function EmployeeWorklogView({
 
   const copyYesterday = () => {
     if (!previousPlan?.rows?.length) {
-      setBanner({ type: 'err', text: 'There is no earlier worklog to copy yet.' });
+      setBanner({ type: 'err', text: 'No earlier worklog found to copy.' });
       return;
     }
     setRows(
@@ -476,7 +503,6 @@ function EmployeeWorklogView({
     setBanner({ type: 'ok', text: `Copied layout from ${previousPlan.plan_date}.` });
   };
 
-  // Timeline summary calculations
   const summary = useMemo(() => {
     const parsed = rows
       .map((r) => ({ ...r, a: toMin(r.start_time), b: toMin(r.end_time) }))
@@ -493,10 +519,10 @@ function EmployeeWorklogView({
 
   return (
     <div className="space-y-5">
-      {/* Previous Worklogs Quick Jump Bar */}
+      {/* Quick jump to recent dates */}
       {recentDates.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-slate-500 font-medium">My Previous Worklogs:</span>
+          <span className="text-slate-500 font-medium">Recent Dates:</span>
           {recentDates.slice(0, 7).map((item) => (
             <button
               key={item.date}
@@ -507,8 +533,8 @@ function EmployeeWorklogView({
               }}
               className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${
                 selectedDate === item.date
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-slate-700 bg-[#0D172A] text-slate-400 hover:text-white'
+                  ? 'border-[#a98ae8]/60 bg-[#a98ae8]/20 text-[#e1d4fb]'
+                  : 'border-[#25273a] bg-[#141520] text-slate-400 hover:text-white'
               }`}
             >
               {item.date} · {item.status}
@@ -522,31 +548,33 @@ function EmployeeWorklogView({
           className={`p-3 rounded-xl text-xs border ${
             banner.type === 'ok'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-              : 'bg-red-500/10 border-red-500/30 text-red-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
           }`}
         >
           {banner.text}
         </div>
       )}
 
-      {/* Plan Sheet Card (1:1 Navy Blue QUADE CONNECT Layout) */}
-      <div className="bg-[#111C32] border border-slate-700/70 rounded-2xl overflow-hidden shadow-xl">
-        <div className="px-5 py-4 border-b border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
+      {/* Standardized Worklog Sheet Card */}
+      <div className="bg-[#141520] border border-[#25273a] rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#25273a] flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-white tracking-tight">
               {selectedDate === today
-                ? "Today's plan"
+                ? "Today's Worklog"
                 : selectedDate > today
-                ? "Tomorrow's plan"
+                ? "Tomorrow's Worklog"
                 : `Worklog for ${selectedDate}`}{' '}
               · 8:30 AM – 5:30 PM
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               {isPastDate
-                ? 'Viewing previous worklog history (read-only).'
+                ? 'Viewing previous worklog (read-only).'
                 : locked
-                ? 'Your pulse is sent, so this day is closed.'
-                : `Submit by 9:00 AM IST. “Save & Submit Plan” sends it to your ${boss}.`}
+                ? 'End-of-day pulse sent — this day is closed.'
+                : role === 'project_manager'
+                ? 'Plan your day and click Save & Submit Worklog.'
+                : `Submit by 9:00 AM IST. Submitting sends your worklog to your ${boss}.`}
             </p>
           </div>
           <span
@@ -554,28 +582,28 @@ function EmployeeWorklogView({
               locked
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                 : plan?.status === 'submitted'
-                ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
-                : 'border-slate-600/80 bg-slate-800/70 text-slate-300'
+                ? 'border-[#a98ae8]/50 bg-[#a98ae8]/15 text-[#cbb5f5]'
+                : 'border-[#25273a] bg-[#101116] text-slate-300'
             }`}
           >
-            {locked ? 'Day closed' : plan?.status === 'submitted' ? 'Plan sent' : plan ? 'Draft' : 'Not Sent'}
+            {locked ? 'Day Closed' : plan?.status === 'submitted' ? 'Submitted' : plan ? 'Draft' : 'Not Submitted'}
           </span>
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
           {carriedCount > 0 && !plan && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              {carriedCount} unfinished task{carriedCount > 1 ? 's' : ''} from your last pulse{' '}
-              {carriedCount > 1 ? 'are' : 'is'} already at the top of the sheet.
+              {carriedCount} unfinished task{carriedCount > 1 ? 's' : ''} from your previous pulse{' '}
+              {carriedCount > 1 ? 'are' : 'is'} pre-filled at the top.
             </div>
           )}
 
-          {/* Day Summary + 8:30–5:30 Visual Timeline */}
-          <div className="rounded-xl border border-slate-700/70 bg-[#0D172A] p-4">
+          {/* Day Summary + Visual Timeline */}
+          <div className="rounded-xl border border-[#25273a] bg-[#101116] p-4">
             <div className="grid grid-cols-3 gap-3 text-center">
               <div>
                 <p className="text-xl font-bold text-white">{fmtHrs(summary.workMin)}</p>
-                <p className="text-[11px] uppercase tracking-wider text-slate-500 mt-0.5">Planned work</p>
+                <p className="text-[11px] uppercase tracking-wider text-slate-500 mt-0.5">Planned Work</p>
               </div>
               <div>
                 <p className="text-xl font-bold text-white">{summary.workCount}</p>
@@ -586,7 +614,7 @@ function EmployeeWorklogView({
                 <p className="text-[11px] uppercase tracking-wider text-slate-500 mt-0.5">Break</p>
               </div>
             </div>
-            <div className="relative mt-3.5 h-3 overflow-hidden rounded-full bg-slate-800">
+            <div className="relative mt-3.5 h-3 overflow-hidden rounded-full bg-[#1c1e2e]">
               {summary.parsed.map((r, i) => {
                 const span = DAY_END - DAY_START;
                 const left = Math.max(0, (((r.a as number) - DAY_START) / span) * 100);
@@ -598,7 +626,7 @@ function EmployeeWorklogView({
                 return (
                   <div
                     key={r.id || i}
-                    className={`absolute top-0 h-full ${r.is_break ? 'bg-slate-600' : prio?.bar || 'bg-blue-500'}`}
+                    className={`absolute top-0 h-full ${r.is_break ? 'bg-slate-600' : prio?.bar || 'bg-[#a98ae8]'}`}
                     style={{ left: `${left}%`, width: `${width}%` }}
                     title={`${r.task_name || 'Slot'} ${r.start_time}–${r.end_time}`}
                   />
@@ -614,16 +642,16 @@ function EmployeeWorklogView({
 
           {/* Column Headers */}
           <div className="hidden lg:grid grid-cols-[16.5rem_11rem_1fr_1fr_7rem_1fr_2rem] gap-2 px-1 pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-            <span>Time slot</span>
+            <span>Time Slot</span>
             <span>Project</span>
             <span>Task</span>
-            <span>Target / output</span>
+            <span>Deliverable</span>
             <span>Priority</span>
             <span>Notes</span>
             <span />
           </div>
 
-          {/* Rows */}
+          {/* Slot Rows */}
           <div className="space-y-2.5">
             {rows.map((r, idx) => {
               const prio = PRIORITIES.find((p) => p.key === r.priority) || PRIORITIES[2];
@@ -632,8 +660,8 @@ function EmployeeWorklogView({
                   key={r.id || idx}
                   className={`grid grid-cols-2 lg:grid-cols-[16.5rem_11rem_1fr_1fr_7rem_1fr_2rem] items-center gap-2 rounded-xl border border-l-4 p-2.5 ${
                     r.is_break
-                      ? 'border-slate-800 border-l-slate-600 bg-slate-800/30'
-                      : `border-slate-700/70 bg-[#0D172A] ${prio.border}`
+                      ? 'border-[#25273a] border-l-slate-600 bg-[#101116]/60'
+                      : `border-[#25273a] bg-[#101116] ${prio.border}`
                   } ${r.carried_over ? 'ring-1 ring-amber-500/40' : ''}`}
                 >
                   <div className="col-span-2 lg:col-span-1 flex items-center gap-1.5">
@@ -643,7 +671,7 @@ function EmployeeWorklogView({
                       value={r.start_time}
                       disabled={locked}
                       onChange={(e) => updateRow(idx, { start_time: e.target.value })}
-                      className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                      className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 focus:border-[#a98ae8] focus:outline-none"
                     />
                     <span className="text-slate-500">–</span>
                     <input
@@ -652,7 +680,7 @@ function EmployeeWorklogView({
                       value={r.end_time}
                       disabled={locked}
                       onChange={(e) => updateRow(idx, { end_time: e.target.value })}
-                      className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                      className="min-w-0 flex-1 px-2 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 focus:border-[#a98ae8] focus:outline-none"
                     />
                   </div>
                   {r.is_break ? (
@@ -668,7 +696,7 @@ function EmployeeWorklogView({
                           const p = projects.find((x) => x.id === e.target.value);
                           updateRow(idx, { project_id: e.target.value, project_name: p?.name || '' });
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 focus:border-[#a98ae8] focus:outline-none"
                       >
                         <option value="">General</option>
                         {projects.map((p) => (
@@ -679,19 +707,19 @@ function EmployeeWorklogView({
                       </select>
                       <input
                         type="text"
-                        placeholder="Task name"
+                        placeholder="Task"
                         value={r.task_name}
                         disabled={locked}
                         onChange={(e) => updateRow(idx, { task_name: e.target.value })}
-                        className="col-span-2 lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                        className="col-span-2 lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#a98ae8] focus:outline-none"
                       />
                       <input
                         type="text"
-                        placeholder="Expected output"
+                        placeholder="Deliverable"
                         value={r.deliverable || ''}
                         disabled={locked}
                         onChange={(e) => updateRow(idx, { deliverable: e.target.value })}
-                        className="col-span-2 lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                        className="col-span-2 lg:col-span-1 px-2.5 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#a98ae8] focus:outline-none"
                       />
                       <select
                         value={r.priority}
@@ -699,7 +727,7 @@ function EmployeeWorklogView({
                         onChange={(e) =>
                           updateRow(idx, { priority: e.target.value as WorklogSlotRow['priority'] })
                         }
-                        className="px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 focus:border-blue-500 focus:outline-none"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 focus:border-[#a98ae8] focus:outline-none"
                       >
                         {PRIORITIES.map((p) => (
                           <option key={p.key} value={p.key}>
@@ -709,11 +737,11 @@ function EmployeeWorklogView({
                       </select>
                       <input
                         type="text"
-                        placeholder="Notes (optional)"
+                        placeholder="Notes"
                         value={r.notes || ''}
                         disabled={locked}
                         onChange={(e) => updateRow(idx, { notes: e.target.value })}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#0B1120] border border-slate-700/80 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#141520] border border-[#25273a] text-sm text-slate-100 placeholder:text-slate-600 focus:border-[#a98ae8] focus:outline-none"
                       />
                     </>
                   )}
@@ -721,7 +749,7 @@ function EmployeeWorklogView({
                     <button
                       type="button"
                       onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                      className="justify-self-end p-1.5 rounded-lg text-slate-500 hover:bg-red-500/10 hover:text-red-400"
+                      className="justify-self-end p-1.5 rounded-lg text-slate-500 hover:bg-rose-500/10 hover:text-rose-400"
                       title="Delete row"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -738,41 +766,41 @@ function EmployeeWorklogView({
               <button
                 type="button"
                 onClick={() => addRow(false)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-600 text-sm text-slate-200 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#25273a] bg-[#101116] text-xs font-medium text-slate-200 hover:border-[#a98ae8]"
               >
-                <Plus className="w-3.5 h-3.5" /> Add row
+                <Plus className="w-3.5 h-3.5" /> Add Row
               </button>
               <button
                 type="button"
                 onClick={() => addRow(true)}
-                className="px-3 py-1.5 rounded-lg text-sm text-slate-400 hover:text-white"
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
               >
                 + Break
               </button>
               <button
                 type="button"
                 onClick={copyYesterday}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-600 text-sm text-slate-200 hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#25273a] bg-[#101116] text-xs font-medium text-slate-200 hover:border-[#a98ae8]"
               >
-                <Copy className="w-3.5 h-3.5" /> Copy yesterday
+                <Copy className="w-3.5 h-3.5" /> Copy Previous
               </button>
               <div className="ml-auto flex gap-2">
                 <button
                   type="button"
                   disabled={saveMutation.isPending}
                   onClick={() => saveMutation.mutate(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-600 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+                  className="px-4 py-2 rounded-lg border border-[#25273a] bg-[#101116] text-xs font-semibold text-slate-200 hover:border-[#a98ae8] disabled:opacity-50"
                 >
-                  Save draft
+                  Save Draft
                 </button>
                 <button
                   type="button"
                   disabled={saveMutation.isPending}
                   onClick={() => saveMutation.mutate(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-[#101116] text-xs font-bold disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  {plan?.status === 'submitted' ? 'Update plan' : 'Save & Submit Plan'}
+                  {plan?.status === 'submitted' ? 'Update Worklog' : 'Save & Submit Worklog'}
                 </button>
               </div>
             </div>
@@ -780,7 +808,7 @@ function EmployeeWorklogView({
         </div>
       </div>
 
-      {/* 10-Second Pulse Panel (shown for Today once plan is submitted) */}
+      {/* 10-Second EOD Pulse Panel */}
       {plan?.status === 'submitted' && selectedDate === today && (
         <PulsePanelCard plan={plan} boss={boss} />
       )}
@@ -818,12 +846,12 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
     onSuccess: (res) => {
       setPulseErr(null);
       setPulseMsg(
-        `Pulse sent: ${res.done} done${res.unfinished ? `, ${res.unfinished} carried to tomorrow` : ''}.`
+        `Pulse sent: ${res.done} done${res.unfinished ? `, ${res.unfinished} carried forward` : ''}.`
       );
       void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs'] });
     },
     onError: (err: Error) => {
-      setPulseErr(err.message || 'Could not send 10-second pulse.');
+      setPulseErr(err.message || 'Could not send EOD pulse.');
     },
   });
 
@@ -837,7 +865,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
           <p className="text-xs text-slate-400">
             {sent
               ? `Sent to your ${boss}.`
-              : `Tick what you finished. Unfinished tasks automatically carry forward to tomorrow.`}
+              : 'Tick completed tasks. Unfinished tasks automatically carry forward to tomorrow.'}
           </p>
         </div>
         {sent && (
@@ -854,7 +882,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
           </div>
         )}
         {pulseErr && (
-          <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
             {pulseErr}
           </div>
         )}
@@ -866,7 +894,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
             <div
               key={rid}
               className={`rounded-xl border p-3 ${
-                ok ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : 'border-[#25273a] bg-[#0d0e17]'
+                ok ? 'border-emerald-500/30 bg-emerald-500/[0.06]' : 'border-[#25273a] bg-[#101116]'
               }`}
             >
               <label className={`flex items-start gap-3 ${sent ? '' : 'cursor-pointer'}`}>
@@ -904,7 +932,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
                         onChange={(e) =>
                           setReasonMap((prev) => ({ ...prev, [rid]: e.target.value }))
                         }
-                        placeholder="Why unfinished? Tap a reason chip or type..."
+                        placeholder="Reason for unfinished task"
                         className="w-full rounded-lg border border-amber-500/30 bg-[#141520] px-3 py-1.5 text-xs text-white placeholder:text-slate-500"
                       />
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -913,7 +941,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
                             key={chip}
                             type="button"
                             onClick={() => setReasonMap((prev) => ({ ...prev, [rid]: chip }))}
-                            className="rounded-full border border-slate-700 px-2.5 py-0.5 text-[10px] text-slate-300 hover:border-amber-400 hover:text-amber-200"
+                            className="rounded-full border border-[#25273a] px-2.5 py-0.5 text-[10px] text-slate-300 hover:border-amber-400 hover:text-amber-200"
                           >
                             {chip}
                           </button>
@@ -927,7 +955,6 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
           );
         })}
 
-        {/* Day Energy + Send */}
         <div className="flex flex-wrap items-center gap-2 pt-2">
           <span className="text-xs text-slate-400">Day Energy:</span>
           {ENERGY_OPTIONS.map((e) => (
@@ -959,7 +986,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
         </div>
 
         {sent && plan.ack_at && (
-          <div className="rounded-lg bg-blue-500/10 border border-blue-500/25 p-2.5 text-xs text-blue-200">
+          <div className="rounded-lg bg-[#a98ae8]/10 border border-[#a98ae8]/30 p-2.5 text-xs text-[#e1d4fb]">
             Acknowledged by {plan.ack_by_name || 'your manager'}
             {plan.ack_comment ? `: “${plan.ack_comment}”` : '.'}
           </div>
@@ -970,398 +997,7 @@ function PulsePanelCard({ plan, boss }: { plan: WorklogPlanRecord; boss: string 
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   2. Project Manager View: Daily / Weekly Actual Project Work & Blockers
-   ───────────────────────────────────────────────────────────────────────────── */
-function ProjectManagerWorklogView({
-  projects,
-  selectedDate,
-  setSelectedDate,
-}: {
-  projects: ProjectRecord[];
-  selectedDate: string;
-  setSelectedDate: (d: string) => void;
-}) {
-  const queryClient = useQueryClient();
-  const [view, setView] = useState<'day' | 'week'>('day');
-  const [projectFilter, setProjectFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  const [form, setForm] = useState({
-    work_date: istDate(),
-    project_id: '',
-    activity: '',
-    description: '',
-    estimated_hours: '2',
-    actual_hours: '0',
-    status: 'planned',
-    blockers: '',
-  });
-
-  const rangeStart = view === 'week' ? mondayOf(selectedDate) : selectedDate;
-  const rangeEnd = view === 'week' ? shiftDate(rangeStart, 6) : selectedDate;
-
-  const entriesQ = useQuery({
-    queryKey: ['hr', 'worklogs', 'pm-entries', rangeStart, rangeEnd, projectFilter, statusFilter],
-    queryFn: () =>
-      hrWorklogsAPI.listPmEntries({
-        start_date: rangeStart,
-        end_date: rangeEnd,
-        project_id: projectFilter,
-        status_filter: statusFilter,
-      }),
-    staleTime: 15_000,
-  });
-
-  const saveMutation = useMutation({
-    mutationFn: () => {
-      const proj = projects.find((p) => p.id === form.project_id);
-      const payload = {
-        work_date: form.work_date,
-        project_id: form.project_id || null,
-        project_name: proj?.name || null,
-        activity: form.activity.trim(),
-        description: form.description.trim(),
-        estimated_hours: Number(form.estimated_hours),
-        actual_hours: Number(form.actual_hours || 0),
-        status: form.status,
-        blockers: form.blockers.trim() || null,
-      };
-      return editingId
-        ? hrWorklogsAPI.updatePmEntry(editingId, payload)
-        : hrWorklogsAPI.createPmEntry(payload);
-    },
-    onSuccess: () => {
-      setFormOpen(false);
-      setEditingId(null);
-      setMsg({ type: 'ok', text: editingId ? 'PM worklog updated.' : 'PM worklog saved.' });
-      void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs', 'pm-entries'] });
-    },
-    onError: (err: Error) => {
-      setMsg({ type: 'err', text: err.message || 'Could not save entry.' });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) => hrWorklogsAPI.deletePmEntry(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs', 'pm-entries'] });
-    },
-  });
-
-  const startNew = () => {
-    setEditingId(null);
-    setForm({
-      work_date: selectedDate,
-      project_id: projects[0]?.id || '',
-      activity: '',
-      description: '',
-      estimated_hours: '2',
-      actual_hours: '0',
-      status: 'in_progress',
-      blockers: '',
-    });
-    setFormOpen(true);
-  };
-
-  const startEdit = (e: PmWorklogEntryRecord) => {
-    setEditingId(e.id);
-    setForm({
-      work_date: e.work_date,
-      project_id: e.project_id || '',
-      activity: e.activity,
-      description: e.description,
-      estimated_hours: String(e.estimated_hours),
-      actual_hours: String(e.actual_hours),
-      status: e.status,
-      blockers: e.blockers || '',
-    });
-    setFormOpen(true);
-  };
-
-  const items = entriesQ.data?.items || [];
-
-  return (
-    <div className="space-y-4">
-      {msg && (
-        <div
-          className={`p-3 rounded-lg text-xs border ${
-            msg.type === 'ok'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-              : 'bg-red-500/10 border-red-500/30 text-red-300'
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
-
-      {/* Filter & Totals Bar */}
-      <div className="bg-[#141520] border border-[#25273a] rounded-xl p-4 flex flex-wrap items-center gap-3">
-        <div className="inline-flex rounded-lg border border-[#25273a] bg-[#0d0e17] p-0.5 text-xs">
-          {(['day', 'week'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => setView(v)}
-              className={`px-3 py-1.5 rounded-md font-medium ${
-                view === v ? 'bg-[#a98ae8] text-[#0d0e17]' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              {v === 'day' ? 'Daily' : 'Weekly'}
-            </button>
-          ))}
-        </div>
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value || istDate())}
-          className="px-3 py-1.5 rounded-lg bg-[#0d0e17] border border-[#25273a] text-xs text-white"
-        />
-        <select
-          value={projectFilter}
-          onChange={(e) => setProjectFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-lg bg-[#0d0e17] border border-[#25273a] text-xs text-slate-200"
-        >
-          <option value="all">All Projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-lg bg-[#0d0e17] border border-[#25273a] text-xs text-slate-200"
-        >
-          <option value="all">All Statuses</option>
-          {PM_STATUSES.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-        <div className="ml-auto flex items-center gap-4 text-xs">
-          <span className="text-slate-400">
-            Est: <strong className="text-white">{(entriesQ.data?.total_estimated_hours || 0).toFixed(1)}h</strong>
-          </span>
-          <span className="text-slate-400">
-            Actual: <strong className="text-emerald-400">{(entriesQ.data?.total_actual_hours || 0).toFixed(1)}h</strong>
-          </span>
-          <button
-            type="button"
-            onClick={startNew}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#a98ae8] hover:bg-[#9775df] text-[#0d0e17] font-semibold"
-          >
-            <Plus className="w-3.5 h-3.5" /> Log Entry
-          </button>
-        </div>
-      </div>
-
-      {/* Add / Edit Entry Form */}
-      {formOpen && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveMutation.mutate();
-          }}
-          className="bg-[#141520] border border-[#a98ae8]/40 rounded-xl p-5 space-y-3 text-xs"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-white">
-              {editingId ? 'Edit PM Worklog Entry' : 'New PM Worklog Entry'}
-            </h3>
-            <button type="button" onClick={() => setFormOpen(false)} className="text-slate-400 hover:text-white">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-slate-400 mb-1">Work Date</label>
-              <input
-                type="date"
-                required
-                value={form.work_date}
-                onChange={(e) => setForm({ ...form, work_date: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Project</label>
-              <select
-                value={form.project_id}
-                onChange={(e) => setForm({ ...form, project_id: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-slate-200"
-              >
-                <option value="">General / Portfolio</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-400 mb-1">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-slate-200"
-              >
-                {PM_STATUSES.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block text-slate-400 mb-1">Activity *</label>
-              <input
-                type="text"
-                required
-                value={form.activity}
-                onChange={(e) => setForm({ ...form, activity: e.target.value })}
-                placeholder=""
-                className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-slate-400 mb-1">Est. Hours *</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="24"
-                  required
-                  value={form.estimated_hours}
-                  onChange={(e) => setForm({ ...form, estimated_hours: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-slate-400 mb-1">Actual Hours</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="24"
-                  value={form.actual_hours}
-                  onChange={(e) => setForm({ ...form, actual_hours: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-                />
-              </div>
-            </div>
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Work Description *</label>
-            <textarea
-              rows={2}
-              required
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-slate-400 mb-1">Blockers (Optional)</label>
-            <input
-              type="text"
-              value={form.blockers}
-              onChange={(e) => setForm({ ...form, blockers: e.target.value })}
-              placeholder="Any client approvals, RFI delays, or resource constraints..."
-              className="w-full px-3 py-2 rounded-lg bg-[#0d0e17] border border-[#25273a] text-white"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="px-4 py-2 rounded-lg border border-[#25273a] text-slate-300"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saveMutation.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#a98ae8] text-[#0d0e17] font-semibold"
-            >
-              <Save className="w-3.5 h-3.5" /> Save Entry
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Entries List */}
-      <div className="space-y-3">
-        {items.length === 0 ? (
-          <div className="bg-[#141520] border border-[#25273a] rounded-xl p-10 text-center text-xs text-slate-400">
-            No PM worklog entries recorded for this period yet. Click &ldquo;Log Entry&rdquo; to add one.
-          </div>
-        ) : (
-          items.map((e) => {
-            const st = PM_STATUSES.find((s) => s.key === e.status) || PM_STATUSES[0];
-            return (
-              <div
-                key={e.id}
-                className="bg-[#141520] border border-[#25273a] rounded-xl p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-mono text-slate-400">{e.work_date}</span>
-                    {e.project_name && (
-                      <span className="px-2 py-0.5 rounded bg-[#a98ae8]/15 text-[#d1beff] text-[11px] font-medium">
-                        {e.project_name}
-                      </span>
-                    )}
-                    <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${st.cls}`}>
-                      {st.label}
-                    </span>
-                  </div>
-                  <div className="text-sm font-semibold text-white">{e.activity}</div>
-                  <p className="text-xs text-slate-300">{e.description}</p>
-                  {e.blockers && (
-                    <p className="text-xs text-rose-300">Blocker: {e.blockers}</p>
-                  )}
-                </div>
-                <div className="flex items-center gap-3 shrink-0 text-xs">
-                  <div className="text-right">
-                    <div className="text-slate-400">Est {e.estimated_hours.toFixed(1)}h</div>
-                    <div className="text-emerald-400 font-semibold">Act {e.actual_hours.toFixed(1)}h</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => startEdit(e)}
-                    className="p-1.5 rounded-lg border border-[#25273a] text-slate-300 hover:text-white"
-                    title="Edit"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteMutation.mutate(e.id)}
-                    className="p-1.5 rounded-lg border border-[#25273a] text-slate-400 hover:text-red-400"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ─────────────────────────────────────────────────────────────────────────────
-   3. Team Submissions & Acknowledge View (Admin, HR, Project Manager, Team Lead)
+   2. Hierarchy-Scoped Team Submissions View (PM -> TLs, TL -> Employees, QC Lead -> QC)
    ───────────────────────────────────────────────────────────────────────────── */
 function TeamSubmissionsView({
   date,
@@ -1379,7 +1015,6 @@ function TeamSubmissionsView({
   });
 
   const plans = data?.plans || [];
-  const pmEntries = data?.pm_entries || [];
   const notSubmitted = data?.not_submitted || [];
   const recentTeamDates = data?.recent_team_dates || [];
 
@@ -1388,7 +1023,7 @@ function TeamSubmissionsView({
       {recentTeamDates.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-slate-500 font-medium">
-            {isPM ? 'Previous Team Lead Worklog Dates:' : 'Previous Team Worklog Dates:'}
+            {isPM ? 'Recent Team Lead Dates:' : 'Recent Team Dates:'}
           </span>
           {recentTeamDates.slice(0, 7).map((d) => (
             <button
@@ -1397,8 +1032,8 @@ function TeamSubmissionsView({
               onClick={() => onSelectDate(d)}
               className={`rounded-full border px-3 py-1 text-[11px] font-medium transition ${
                 date === d
-                  ? 'border-blue-500/60 bg-blue-500/20 text-blue-200'
-                  : 'border-slate-700 bg-[#0D172A] text-slate-400 hover:text-white'
+                  ? 'border-[#a98ae8]/60 bg-[#a98ae8]/20 text-[#e1d4fb]'
+                  : 'border-[#25273a] bg-[#141520] text-slate-400 hover:text-white'
               }`}
             >
               {d}
@@ -1411,12 +1046,12 @@ function TeamSubmissionsView({
         <div className="p-8 text-center text-xs text-slate-400">Loading team submissions...</div>
       ) : (
         <>
-          {plans.length === 0 && pmEntries.length === 0 && (
+          {plans.length === 0 && (
             <div className="bg-[#141520] border border-[#25273a] rounded-xl p-10 text-center">
               <MessageSquare className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-              <div className="text-sm font-medium text-slate-300">Nothing submitted yet for {date}</div>
+              <div className="text-sm font-medium text-slate-300">No submissions yet for {date}</div>
               <p className="text-xs text-slate-500 mt-1">
-                Morning plans, 10-second pulses, and PM worklog entries appear here as soon as team members submit them.
+                Submitted worklogs and EOD pulses from your reporting team will appear here.
               </p>
             </div>
           )}
@@ -1425,36 +1060,10 @@ function TeamSubmissionsView({
             <TeamPlanCard key={p.id} plan={p} />
           ))}
 
-          {pmEntries.length > 0 && (
-            <div className="bg-[#141520] border border-[#25273a] rounded-xl overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#25273a] text-sm font-semibold text-white">
-                Project Manager Actual Work Entries ({pmEntries.length})
-              </div>
-              <div className="divide-y divide-[#25273a]">
-                {pmEntries.map((e) => (
-                  <div key={e.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <div>
-                      <div className="font-semibold text-white">
-                        {e.user_name} · <span className="text-[#cbb5f5]">{e.project_name || 'General'}</span>
-                      </div>
-                      <div className="text-slate-200 mt-0.5">{e.activity}</div>
-                      <div className="text-slate-400 mt-0.5">{e.description}</div>
-                      {e.blockers && <div className="text-rose-300 mt-0.5">Blocker: {e.blockers}</div>}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-slate-400">Est {e.estimated_hours.toFixed(1)}h</div>
-                      <div className="text-emerald-400 font-semibold">Act {e.actual_hours.toFixed(1)}h</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {notSubmitted.length > 0 && (
             <div className="rounded-xl border border-[#25273a] bg-[#141520] p-3.5 text-xs text-slate-400">
               <strong className="text-slate-200">Not submitted yet ({notSubmitted.length}):</strong>{' '}
-              {notSubmitted.map((u) => `${u.name} (${u.role})`).join(', ')}
+              {notSubmitted.map((u) => `${u.name} (${formatRoleLabel(u.role)})`).join(', ')}
             </div>
           )}
         </>
@@ -1475,7 +1084,7 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
     mutationFn: () => hrWorklogsAPI.acknowledgePlan(plan.id, comment.trim() || undefined),
     onSuccess: () => {
       setComment('');
-      void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs', 'team-submissions'] });
+      void queryClient.invalidateQueries({ queryKey: ['hr', 'worklogs'] });
     },
   });
 
@@ -1487,13 +1096,13 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
             <span className="text-sm font-semibold text-white">{plan.user_name || 'Team Member'}</span>
             {plan.user_role && (
               <span className="px-2 py-0.5 rounded bg-[#25273a] text-[10px] uppercase text-slate-300">
-                {plan.user_role.replace('_', ' ')}
+                {formatRoleLabel(plan.user_role)}
               </span>
             )}
           </div>
           <div className="text-[11px] text-slate-400">
             {plan.submitted_at
-              ? `Plan sent ${new Date(plan.submitted_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+              ? `Submitted ${new Date(plan.submitted_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
               : 'Submitted'}{' '}
             · {work.length} task{work.length === 1 ? '' : 's'}
           </div>
@@ -1508,7 +1117,7 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
             Pulse: {doneCount}/{work.length} done {energy ? `· ${energy.emoji} ${energy.label}` : ''}
           </span>
         ) : (
-          <span className="text-xs text-slate-500">Pulse not sent yet</span>
+          <span className="text-xs text-slate-500">Pulse pending</span>
         )}
       </div>
 
@@ -1518,6 +1127,7 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500">
                 <th className="pb-2 pr-3">Time</th>
+                <th className="pb-2 pr-3">Project</th>
                 <th className="pb-2 pr-3">Task</th>
                 <th className="pb-2 pr-3">Deliverable</th>
                 <th className="pb-2 pr-3">Priority</th>
@@ -1537,10 +1147,11 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
                     <td className="whitespace-nowrap py-1.5 pr-3">
                       {fmt12(r.start_time)} – {fmt12(r.end_time)}
                     </td>
+                    <td className="py-1.5 pr-3 text-slate-400">{r.is_break ? '' : r.project_name || 'General'}</td>
                     <td className="py-1.5 pr-3">
                       {r.task_name}
                       {r.carried_over && (
-                        <span className="ml-2 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-300">
+                        <span className="ml-2 rounded bg-[#a98ae8]/15 px-1.5 py-0.5 text-[10px] text-[#cbb5f5]">
                           carried
                         </span>
                       )}
@@ -1579,8 +1190,8 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
               maxLength={200}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              placeholder="One-line manager comment (optional)"
-              className="flex-1 min-w-[12rem] px-3 py-1.5 rounded-lg bg-[#0d0e17] border border-[#25273a] text-xs text-white"
+              placeholder="Manager comment (optional)"
+              className="flex-1 min-w-[12rem] px-3 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-white"
             />
             <button
               type="button"
@@ -1591,6 +1202,298 @@ function TeamPlanCard({ plan }: { plan: WorklogPlanRecord }) {
               Acknowledge
             </button>
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   3. Structured Worklog History Table (Own + Reporting Hierarchy)
+   ───────────────────────────────────────────────────────────────────────────── */
+function WorklogHistoryTable({
+  canViewTeam,
+  isPM,
+  onOpenDate,
+}: {
+  canViewTeam: boolean;
+  isPM: boolean;
+  onOpenDate: (d: string) => void;
+}) {
+  const [scope, setScope] = useState<'all' | 'mine' | 'team'>(canViewTeam ? 'all' : 'mine');
+  const [memberId, setMemberId] = useState<string>('all');
+  const [days, setDays] = useState<number>(30);
+  const [search, setSearch] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const historyQ = useQuery({
+    queryKey: ['hr', 'worklogs', 'history', scope, memberId, days],
+    queryFn: () =>
+      hrWorklogsAPI.getHistory({
+        scope: canViewTeam ? scope : 'mine',
+        member_id: canViewTeam && memberId !== 'all' ? memberId : undefined,
+        days,
+      }),
+    staleTime: 15_000,
+  });
+
+  const members = historyQ.data?.members || [];
+  const rawItems: WorklogHistoryItem[] = historyQ.data?.items || [];
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return rawItems;
+    return rawItems.filter(
+      (item) =>
+        item.user_name.toLowerCase().includes(q) ||
+        item.plan_date.includes(q) ||
+        item.tasks_summary.toLowerCase().includes(q) ||
+        formatRoleLabel(item.user_role).toLowerCase().includes(q)
+    );
+  }, [rawItems, search]);
+
+  return (
+    <div className="bg-[#141520] border border-[#25273a] rounded-xl overflow-hidden">
+      {/* Header & Filters */}
+      <div className="p-4 sm:p-5 border-b border-[#25273a] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold text-white">Worklog History</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {canViewTeam
+              ? isPM
+                ? 'View your own previous worklogs and your reporting Team Leads.'
+                : 'View your own previous worklogs and your reporting team.'
+              : 'Your previous daily worklogs.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewTeam && (
+            <div className="inline-flex rounded-lg border border-[#25273a] bg-[#101116] p-0.5 text-xs">
+              {(
+                [
+                  ['all', 'All'],
+                  ['mine', 'My Worklogs'],
+                  ['team', isPM ? 'Team Leads' : 'My Team'],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    setScope(k);
+                    setMemberId('all');
+                  }}
+                  className={`px-3 py-1 rounded-md font-medium transition ${
+                    scope === k
+                      ? 'bg-[#a98ae8] text-[#101116]'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {canViewTeam && members.length > 1 && (
+            <select
+              value={memberId}
+              onChange={(e) => setMemberId(e.target.value)}
+              className="px-3 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-slate-200"
+            >
+              <option value="all">All Members</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({formatRoleLabel(m.role)})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <select
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+            className="px-3 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-slate-200"
+          >
+            <option value={7}>Last 7 Days</option>
+            <option value={30}>Last 30 Days</option>
+            <option value={60}>Last 60 Days</option>
+            <option value={90}>Last 90 Days</option>
+          </select>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search worklogs"
+              className="pl-8 pr-3 py-1.5 rounded-lg bg-[#101116] border border-[#25273a] text-xs text-white placeholder:text-slate-600 focus:border-[#a98ae8] focus:outline-none w-44"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* History Table */}
+      <div className="overflow-x-auto">
+        {historyQ.isLoading ? (
+          <div className="p-8 text-center text-xs text-slate-400">Loading worklog history...</div>
+        ) : filteredItems.length === 0 ? (
+          <div className="p-10 text-center text-xs text-slate-500">
+            No worklog records found for the selected filter.
+          </div>
+        ) : (
+          <table className="w-full min-w-[46rem] text-xs">
+            <thead>
+              <tr className="border-b border-[#25273a] bg-[#101116]/60 text-left text-[10px] uppercase tracking-wider text-slate-500">
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-3">User</th>
+                <th className="py-3 px-3">Role</th>
+                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-3">Planned / Tasks</th>
+                <th className="py-3 px-3">Worklog Summary</th>
+                <th className="py-3 px-3">EOD Pulse</th>
+                <th className="py-3 px-4 text-right">Details</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#25273a]">
+              {filteredItems.map((item) => {
+                const isExpanded = expandedId === item.id;
+                const energyObj = ENERGY_OPTIONS.find((e) => e.key === item.energy);
+                return (
+                  <React.Fragment key={item.id}>
+                    <tr className="hover:bg-white/[0.02] transition-colors">
+                      <td className="py-3 px-4 whitespace-nowrap font-medium text-white">
+                        {item.plan_date}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-200 font-medium">
+                        {item.user_name}
+                        {item.is_mine && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#a98ae8]/15 text-[10px] text-[#cbb5f5]">
+                            You
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded bg-[#25273a] text-[10px] font-medium text-slate-300">
+                          {formatRoleLabel(item.user_role)}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            item.pulse_sent_at
+                              ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+                              : item.status === 'submitted'
+                              ? 'border-[#a98ae8]/40 bg-[#a98ae8]/15 text-[#cbb5f5]'
+                              : 'border-slate-600 bg-slate-800/60 text-slate-300'
+                          }`}
+                        >
+                          {item.pulse_sent_at
+                            ? 'Completed'
+                            : item.status === 'submitted'
+                            ? 'Submitted'
+                            : 'Draft'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-300">
+                        {fmtHrs(item.planned_minutes)} · {item.task_count} task{item.task_count === 1 ? '' : 's'}
+                      </td>
+                      <td className="py-3 px-3 max-w-xs truncate text-slate-300" title={item.tasks_summary}>
+                        {item.tasks_summary}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {item.pulse_sent_at ? (
+                          <span className="text-emerald-400">
+                            {item.done_count}/{item.task_count} done{energyObj ? ` ${energyObj.emoji}` : ''}
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-right">
+                        <div className="inline-flex items-center gap-2">
+                          {item.is_mine && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDate(item.plan_date)}
+                              className="text-[11px] text-[#cbb5f5] hover:underline"
+                            >
+                              Open
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#25273a] text-[11px] text-slate-300 hover:border-[#a98ae8] hover:text-white"
+                          >
+                            {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                            {isExpanded ? 'Hide' : 'View'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+
+                    {isExpanded && (
+                      <tr className="bg-[#101116]">
+                        <td colSpan={8} className="p-4">
+                          <div className="space-y-2">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-xs">
+                                <thead>
+                                  <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500">
+                                    <th className="pb-1.5 pr-3">Time</th>
+                                    <th className="pb-1.5 pr-3">Project</th>
+                                    <th className="pb-1.5 pr-3">Task</th>
+                                    <th className="pb-1.5 pr-3">Deliverable</th>
+                                    <th className="pb-1.5 pr-3">Priority</th>
+                                    <th className="pb-1.5">Pulse Result</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#25273a]/60">
+                                  {item.rows
+                                    .filter((r) => !r.is_break)
+                                    .map((r, idx) => (
+                                      <tr key={r.id || idx} className="text-slate-300">
+                                        <td className="py-1.5 pr-3 whitespace-nowrap text-slate-400">
+                                          {fmt12(r.start_time)} – {fmt12(r.end_time)}
+                                        </td>
+                                        <td className="py-1.5 pr-3 text-slate-400">{r.project_name || 'General'}</td>
+                                        <td className="py-1.5 pr-3 font-medium text-white">{r.task_name}</td>
+                                        <td className="py-1.5 pr-3 text-slate-400">{r.deliverable || '—'}</td>
+                                        <td className="py-1.5 pr-3 capitalize">{r.priority}</td>
+                                        <td className="py-1.5">
+                                          {!item.pulse_sent_at ? (
+                                            <span className="text-slate-500">—</span>
+                                          ) : r.done ? (
+                                            <span className="text-emerald-400">Done</span>
+                                          ) : (
+                                            <span className="text-amber-300">
+                                              Open{r.not_done_reason ? `: ${r.not_done_reason}` : ''}
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {item.ack_at && (
+                              <div className="text-xs text-emerald-300 pt-1">
+                                Acknowledged by {item.ack_by_name || 'Manager'}
+                                {item.ack_comment ? `: “${item.ack_comment}”` : '.'}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
     </div>

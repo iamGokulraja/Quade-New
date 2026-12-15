@@ -3766,6 +3766,27 @@ export interface LeaveRequestRecord {
   created_at?: string | null;
 }
 
+export interface WorklogHistoryItem {
+  id: string;
+  user_id: string;
+  user_name: string;
+  user_role: string;
+  is_mine: boolean;
+  plan_date: string;
+  status: 'draft' | 'submitted' | string;
+  task_count: number;
+  done_count: number;
+  planned_minutes: number;
+  tasks_summary: string;
+  energy?: string | null;
+  submitted_at?: string | null;
+  pulse_sent_at?: string | null;
+  ack_by_name?: string | null;
+  ack_at?: string | null;
+  ack_comment?: string | null;
+  rows: WorklogSlotRow[];
+}
+
 export interface DailyWorklogRecord {
   id: string;
   user_id: string;
@@ -4011,6 +4032,8 @@ export const hrWorklogsAPI = {
       today_date: string;
       plan_date: string;
       morning_due_time?: string;
+      can_view_team?: boolean;
+      direct_reports_count?: number;
       reporting_manager?: { id: string; name: string; role: string } | null;
       recent_dates?: Array<{ date: string; status: string }>;
       plan: WorklogPlanRecord | null;
@@ -4044,6 +4067,20 @@ export const hrWorklogsAPI = {
       pm_entries: PmWorklogEntryRecord[];
       not_submitted: Array<{ id: string; name: string; role: string }>;
     }>(`/hr/worklogs/team-submissions${suffix}`);
+  },
+  getHistory: (params?: { scope?: 'all' | 'mine' | 'team'; member_id?: string; days?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.scope) qs.set('scope', params.scope);
+    if (params?.member_id && params.member_id !== 'all') qs.set('member_id', params.member_id);
+    if (params?.days) qs.set('days', String(params.days));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      can_view_team: boolean;
+      scope: string;
+      members: Array<{ id: string; name: string; role: string }>;
+      items: WorklogHistoryItem[];
+      total: number;
+    }>(`/hr/worklogs/history${suffix}`);
   },
   acknowledgePlan: (planId: string, comment?: string) =>
     apiFetch<WorklogPlanRecord>(`/hr/worklogs/plans/${planId}/acknowledge`, {

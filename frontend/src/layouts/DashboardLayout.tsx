@@ -157,6 +157,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'Documents & Learning', to: '/dashboard/documents', icon: FileText, matchPaths: ['/dashboard/documents', '/dashboard/learning'] },
       { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
       { label: 'Leave', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave'] },
+      { label: 'Worklogs', to: '/dashboard/hr/worklogs', icon: ListChecks, matchPaths: ['/dashboard/hr/worklogs', '/dashboard/employee/worklogs'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },
       { label: 'My KPI', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
     ];

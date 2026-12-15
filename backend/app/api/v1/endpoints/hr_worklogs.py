@@ -25,9 +25,71 @@ IST = timezone(timedelta(hours=5, minutes=30))
 MORNING_CUTOFF_HOUR_IST = 12
 MORNING_DUE_TIME_LABEL = "9:00 AM IST"
 EOD_UNLOCK_HOUR_IST = 16
-WORKLOG_ALLOWED_ROLES = ["engineer", "user", "team_lead", "project_manager", "pm", "product_engineer"]
+WORKLOG_ALLOWED_ROLES = [
+    "engineer",
+    "user",
+    "qc_reviewer",
+    "qc",
+    "team_lead",
+    "project_manager",
+    "pm",
+    "product_engineer",
+]
 WORKLOG_MANAGER_ROLES = ["team_lead", "project_manager", "pm", "product_engineer"]
 TEAM_VIEWER_ROLES = set(WORKLOG_MANAGER_ROLES)
+
+
+def _get_direct_reports(db: Session, current_user: User) -> list[User]:
+    """Return active users who directly report to `current_user` in the org hierarchy.
+    - PM / Product Engineer -> their reporting Team Leads (and any direct reports via manager_id)
+    - Team Lead -> their reporting Employees / QC (via manager_id or OrgTeam.team_lead_id)
+    - QC Lead (qc_reviewer with direct reports) -> their reporting QC reviewers
+    - Regular Employee / QC -> []
+    """
+    from app.models.hr_social import OrgTeam
+
+    my_role = _normalize_role(current_user.role)
+    if my_role not in set(WORKLOG_ALLOWED_ROLES):
+        return []
+
+    users_q = db.query(User).filter(User.is_active.is_(True))
+    if current_user.organization_id:
+        users_q = users_q.filter(User.organization_id == current_user.organization_id)
+    all_active = users_q.order_by(User.name.asc()).all()
+
+    if my_role in {"project_manager", "pm", "product_engineer"}:
+        return [
+            u
+            for u in all_active
+            if u.id != current_user.id
+            and u.manager_id == current_user.id
+            and _normalize_role(u.role) in set(WORKLOG_ALLOWED_ROLES)
+        ]
+
+    led_team_ids = {
+        t.id
+        for t in db.query(OrgTeam).filter(OrgTeam.team_lead_id == current_user.id).all()
+    }
+
+    if my_role == "team_lead":
+        return [
+            u
+            for u in all_active
+            if u.id != current_user.id
+            and _normalize_role(u.role) in {"engineer", "user", "qc_reviewer", "qc"}
+            and (u.manager_id == current_user.id or (u.team_id and u.team_id in led_team_ids))
+        ]
+
+    if my_role in {"qc_reviewer", "qc"}:
+        return [
+            u
+            for u in all_active
+            if u.id != current_user.id
+            and _normalize_role(u.role) in {"qc_reviewer", "qc"}
+            and (u.manager_id == current_user.id or (u.team_id and u.team_id in led_team_ids))
+        ]
+
+    return []
 
 
 class WorklogSubmitPayload(BaseModel):
@@ -82,7 +144,7 @@ def _serialize_worklog(
 def submit_daily_worklog(
     payload: WorklogSubmitPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(WORKLOG_ALLOWED_ROLES)),
 ) -> Dict[str, Any]:
     now_ist = _now_ist()
     target_date = payload.date or now_ist.date()
@@ -127,7 +189,7 @@ def submit_daily_worklog(
 @router.get("/my-logs")
 def get_my_worklogs(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(WORKLOG_ALLOWED_ROLES)),
 ) -> Dict[str, Any]:
     now_ist = _now_ist()
     today_str = now_ist.date().isoformat()
@@ -364,10 +426,16 @@ def get_my_worklog_plan(
         ack_user = db.query(User).filter(User.id == plan.ack_by).first()
         ack_name = ack_user.name if ack_user else None
 
+    direct_reports = _get_direct_reports(db, current_user)
+    my_role = _normalize_role(current_user.role)
+    can_view_team = my_role in TEAM_VIEWER_ROLES or len(direct_reports) > 0
+
     return {
         "today_date": _now_ist().date().isoformat(),
         "plan_date": target_date.isoformat(),
         "morning_due_time": MORNING_DUE_TIME_LABEL,
+        "can_view_team": can_view_team,
+        "direct_reports_count": len(direct_reports),
         "reporting_manager": (
             {
                 "id": manager_user.id,
@@ -544,42 +612,26 @@ def get_team_worklog_submissions(
     plan_date: Optional[date_type] = None,
     role_filter: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(WORKLOG_MANAGER_ROLES)),
+    current_user: User = Depends(require_role(WORKLOG_ALLOWED_ROLES)),
 ) -> Dict[str, Any]:
-    """Strict hierarchy-scoped team worklog submissions for Team Lead (their Employees) and PM/PE (their Team Leads).
-    Admin, HR, and Client are excluded from worklogs."""
-    from app.models.hr_social import OrgTeam, PmWorklogEntry, WorklogPlan
+    """Strict hierarchy-scoped team worklog submissions:
+    - PM -> their reporting Team Leads
+    - Team Lead -> their reporting Employees / QC
+    - QC Lead -> their reporting QC reviewers
+    Admin, HR, Client, and non-lead Employees/QC are excluded."""
+    from app.models.hr_social import PmWorklogEntry, WorklogPlan
 
     target_date = plan_date or _now_ist().date()
     my_role = _normalize_role(current_user.role)
+    visible_users = _get_direct_reports(db, current_user)
+    if my_role not in TEAM_VIEWER_ROLES and not visible_users:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only managers and leads can view team worklog submissions.",
+        )
 
-    users_q = db.query(User).filter(User.is_active.is_(True))
-    if current_user.organization_id:
-        users_q = users_q.filter(User.organization_id == current_user.organization_id)
-    all_active_users = users_q.all()
-    user_map = {u.id: u for u in all_active_users}
-
-    if my_role in {"project_manager", "pm", "product_engineer"}:
-        # PM / Product Engineer sees their respective Team Leads (strictly via manager_id)
-        direct_tls = [
-            u
-            for u in all_active_users
-            if u.manager_id == current_user.id and u.id != current_user.id
-        ]
-        visible_users = direct_tls
-    else:
-        # Team Lead sees ONLY their respective Employees (manager_id == TL or in a team led by this TL)
-        led_team_ids = {
-            t.id
-            for t in db.query(OrgTeam).filter(OrgTeam.team_lead_id == current_user.id).all()
-        }
-        visible_users = [
-            u
-            for u in all_active_users
-            if u.id != current_user.id
-            and _normalize_role(u.role) in {"engineer", "user"}
-            and (u.manager_id == current_user.id or (u.team_id and u.team_id in led_team_ids))
-        ]
+    user_map = {u.id: u for u in visible_users}
+    user_map[current_user.id] = current_user
 
     if role_filter and role_filter.lower() != "all":
         rf = role_filter.strip().lower()
@@ -665,28 +717,159 @@ def get_team_worklog_submissions(
     }
 
 
+@router.get("/history")
+def get_worklog_history(
+    scope: str = "all",
+    member_id: Optional[str] = None,
+    days: int = 30,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(WORKLOG_ALLOWED_ROLES)),
+) -> Dict[str, Any]:
+    """Structured previous worklog history table.
+    - Employee / non-lead QC: ONLY their own worklogs.
+    - Team Lead / QC Lead / PM: their own worklogs AND their direct reports' submitted worklogs.
+    - Admin, HR, Client: rejected (403)."""
+    import json
+    from app.models.hr_social import WorklogPlan
+
+    days_clamped = max(1, min(int(days or 30), 90))
+    cutoff_date = _now_ist().date() - timedelta(days=days_clamped)
+
+    direct_reports = _get_direct_reports(db, current_user)
+    my_role = _normalize_role(current_user.role)
+    can_view_team = my_role in TEAM_VIEWER_ROLES or len(direct_reports) > 0
+
+    report_ids = {u.id for u in direct_reports}
+    allowed_ids = {current_user.id} | report_ids
+
+    req_scope = (scope or "all").strip().lower()
+    if not can_view_team:
+        req_scope = "mine"
+
+    if member_id and member_id != "all":
+        if member_id not in allowed_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not authorized to view this user's worklog history.",
+            )
+        target_ids = [member_id]
+    elif req_scope == "mine":
+        target_ids = [current_user.id]
+    elif req_scope == "team":
+        target_ids = list(report_ids)
+    else:
+        target_ids = list(allowed_ids)
+
+    plans = (
+        db.query(WorklogPlan)
+        .filter(
+            WorklogPlan.user_id.in_(target_ids),
+            WorklogPlan.plan_date >= cutoff_date,
+        )
+        .order_by(WorklogPlan.plan_date.desc(), WorklogPlan.updated_at.desc())
+        .limit(250)
+        .all()
+        if target_ids
+        else []
+    )
+
+    user_map: Dict[str, User] = {u.id: u for u in direct_reports}
+    user_map[current_user.id] = current_user
+    ack_ids = {p.ack_by for p in plans if p.ack_by and p.ack_by not in user_map}
+    if ack_ids:
+        for au in db.query(User).filter(User.id.in_(ack_ids)).all():
+            user_map[au.id] = au
+
+    def _to_min(t: Optional[str]) -> Optional[int]:
+        if not t or ":" not in t:
+            return None
+        try:
+            hh, mm = t.split(":")[:2]
+            return int(hh) * 60 + int(mm)
+        except Exception:
+            return None
+
+    items = []
+    for p in plans:
+        is_mine = p.user_id == current_user.id
+        # Direct reports' drafts remain private until submitted
+        if not is_mine and p.status != "submitted":
+            continue
+        owner = user_map.get(p.user_id)
+        ack_u = user_map.get(p.ack_by) if p.ack_by else None
+        try:
+            rows = json.loads(p.rows_json or "[]")
+        except Exception:
+            rows = []
+        work_rows = [r for r in rows if not r.get("is_break") and (r.get("task_name") or "").strip()]
+        planned_min = 0
+        for r in work_rows:
+            a, b = _to_min(r.get("start_time")), _to_min(r.get("end_time"))
+            if a is not None and b is not None and b > a:
+                planned_min += b - a
+        done_count = sum(1 for r in work_rows if r.get("done"))
+        task_names = [str(r.get("task_name")).strip() for r in work_rows if r.get("task_name")]
+        summary_text = "; ".join(task_names[:3]) + (f" (+{len(task_names) - 3} more)" if len(task_names) > 3 else "")
+
+        items.append(
+            {
+                "id": p.id,
+                "user_id": p.user_id,
+                "user_name": owner.name if owner else "Team Member",
+                "user_role": _normalize_role(owner.role) if owner else "engineer",
+                "is_mine": is_mine,
+                "plan_date": p.plan_date.isoformat() if p.plan_date else None,
+                "status": p.status or "draft",
+                "task_count": len(work_rows),
+                "done_count": done_count,
+                "planned_minutes": planned_min,
+                "tasks_summary": summary_text or "—",
+                "energy": p.energy,
+                "submitted_at": p.submitted_at.isoformat() if p.submitted_at else None,
+                "pulse_sent_at": p.pulse_sent_at.isoformat() if p.pulse_sent_at else None,
+                "ack_by_name": ack_u.name if ack_u else None,
+                "ack_at": p.ack_at.isoformat() if p.ack_at else None,
+                "ack_comment": p.ack_comment,
+                "rows": rows,
+            }
+        )
+
+    members = (
+        [{"id": current_user.id, "name": f"{current_user.name} (Me)", "role": my_role}]
+        + [{"id": u.id, "name": u.name, "role": _normalize_role(u.role)} for u in direct_reports]
+        if can_view_team
+        else []
+    )
+
+    return {
+        "can_view_team": can_view_team,
+        "scope": req_scope,
+        "members": members,
+        "items": items,
+        "total": len(items),
+    }
+
+
 @router.post("/plans/{plan_id}/acknowledge")
 def acknowledge_worklog_plan(
     plan_id: str,
     payload: WorklogAckPayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(WORKLOG_MANAGER_ROLES)),
+    current_user: User = Depends(require_role(WORKLOG_ALLOWED_ROLES)),
 ) -> Dict[str, Any]:
     """Acknowledge a direct report's submitted daily plan / 10-second pulse with an optional comment."""
-    from app.models.hr_social import OrgTeam, WorklogPlan
+    from app.models.hr_social import WorklogPlan
 
     plan = db.query(WorklogPlan).filter(WorklogPlan.id == plan_id).first()
     if not plan:
         raise HTTPException(status_code=404, detail="Worklog plan not found.")
-    owner = db.query(User).filter(User.id == plan.user_id).first()
-    led_team_ids = {
-        t.id for t in db.query(OrgTeam).filter(OrgTeam.team_lead_id == current_user.id).all()
-    }
-    if owner and owner.manager_id != current_user.id and not (owner.team_id and owner.team_id in led_team_ids):
+    direct_report_ids = {u.id for u in _get_direct_reports(db, current_user)}
+    if plan.user_id not in direct_report_ids:
         raise HTTPException(
             status_code=403,
             detail="You can only acknowledge worklogs of members reporting to you in the hierarchy.",
         )
+    owner = db.query(User).filter(User.id == plan.user_id).first()
     plan.ack_by = current_user.id
     plan.ack_at = datetime.now(timezone.utc)
     plan.ack_comment = (payload.comment or "").strip() or None
