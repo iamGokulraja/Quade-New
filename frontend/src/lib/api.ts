@@ -4470,29 +4470,38 @@ export interface HRDashboardSummaryResponse {
   }>;
 }
 
+export type HRReportType = 'attendance' | 'kpi' | 'leaves' | 'qc-grades';
+
+async function downloadHrExcelReport(report: HRReportType, month: number, year: number) {
+  const token = tokenManager.get();
+  const res = await fetch(
+    `${API_BASE}/hr/reports/${report}?month=${month}&year=${year}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Failed to export ${report} Excel report (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="?([^";]+)"?/i);
+  const defaultName = `quade_${report === 'leaves' ? 'leave' : report}_report_${year}_${String(month).padStart(2, '0')}.xlsx`;
+  const filename = match?.[1] || defaultName;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export const hrReportsAPI = {
   getDashboardSummary: () =>
     apiFetch<HRDashboardSummaryResponse>('/hr/reports/dashboard-summary'),
-  downloadCsv: async (report: 'attendance' | 'kpi' | 'qc-grades', month: number, year: number) => {
-    const token = tokenManager.get();
-    const res = await fetch(
-      `${API_BASE}/hr/reports/${report}?month=${month}&year=${year}`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-    );
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Failed to export ${report} CSV (HTTP ${res.status})`);
-    }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `quade_${report}_report_${year}_${String(month).padStart(2, '0')}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  },
+  downloadExcel: downloadHrExcelReport,
+  downloadCsv: downloadHrExcelReport,
 };
 
 export const adminUsersBulkAPI = {
