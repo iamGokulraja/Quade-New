@@ -76,32 +76,102 @@ def _is_qc_lead(db: Session, user: User) -> bool:
 
 def _resolve_required_approver(db: Session, applicant: User) -> Tuple[Optional[str], str, str]:
     """
-    Determine who must approve `applicant`'s leave based on the reporting hierarchy.
+    Strict hierarchy Approval Matrix:
+      - Employee       -> Primary: Assigned Team Lead    | Fallback: HR Manager
+      - QC Reviewer    -> Primary: Assigned QC Lead      | Fallback: HR Manager
+      - QC Lead        -> Primary: CEO / Admin
+      - Team Lead      -> Primary: Assigned Project Mgr  | Fallback: HR Manager
+      - Project Mgr    -> Primary: HR Manager            | Fallback: CEO / Admin
+      - HR             -> Primary: CEO / Admin
+      - Admin          -> Primary: CEO / Admin
     Returns: (specific_approver_user_id_or_None, required_approver_label, required_approver_role_key)
     """
     rk = _normalize_role(applicant.role)
 
-    # 1. Project Manager, HR, or Admin -> Admin approves
-    if rk in PM_ROLES or rk == "hr" or rk == "admin":
-        return None, "Admin", "admin"
+    def _has_active_hr() -> bool:
+        q = db.query(User.id).filter(User.is_active == True, User.role == UserRole.HR, User.id != applicant.id)  # noqa: E712
+        if applicant.organization_id:
+            q = q.filter(User.organization_id == applicant.organization_id)
+        return q.first() is not None
 
-    # 2. QC roles: QC Reviewer under a QC Lead -> QC Lead; QC Lead / Manager -> Admin
+    # 1. HR or Admin -> CEO / Admin
+    if rk == "hr" or rk == "admin":
+        return None, "CEO / Admin", "admin"
+
+    # 2. Project Manager -> HR Manager (Fallback: CEO / Admin if no HR exists)
+    if rk in PM_ROLES:
+        if _has_active_hr():
+            return None, "HR Manager", "hr"
+        return None, "CEO / Admin", "admin"
+
+    # 3. QC roles:
+    #    - QC Reviewer with assigned QC Lead (manager_id or team lead) -> that QC Lead
+    #    - QC Lead (has direct reports) -> CEO / Admin
+    #    - Unassigned QC Reviewer -> Fallback to HR Manager (NOT Admin)
     if rk in QC_ROLES:
-        if applicant.manager_id:
+        if applicant.manager_id and applicant.manager_id != applicant.id:
             mgr = db.get(User, applicant.manager_id)
-            if mgr and mgr.is_active and _normalize_role(mgr.role) in QC_ROLES:
-                return mgr.id, f"{mgr.name} (QC Lead)", "qc_lead"
-        return None, "Admin", "admin"
+            if mgr and mgr.is_active:
+                mgr_rk = _normalize_role(mgr.role)
+                if mgr_rk in QC_ROLES:
+                    return mgr.id, f"{mgr.name} (QC Lead)", "qc_lead"
+                if mgr_rk in TL_ROLES:
+                    return mgr.id, f"{mgr.name} (Team Lead)", "team_lead"
+                if mgr_rk in PM_ROLES:
+                    return mgr.id, f"{mgr.name} (Project Manager)", "project_manager"
+        if applicant.team_id:
+            team = db.get(OrgTeam, applicant.team_id)
+            if team and team.team_lead_id and team.team_lead_id != applicant.id:
+                tl = db.get(User, team.team_lead_id)
+                if tl and tl.is_active:
+                    tl_rk = _normalize_role(tl.role)
+                    lbl = "QC Lead" if tl_rk in QC_ROLES else "Team Lead"
+                    return tl.id, f"{tl.name} ({lbl})", "qc_lead" if tl_rk in QC_ROLES else "team_lead"
 
-    # 3. Team Lead -> their Project Manager (fallback to any PM, then Admin)
+        # If this QC user has direct reports, they are a QC Lead -> Admin approves
+        has_reports = (
+            db.query(User.id)
+            .filter(User.manager_id == applicant.id, User.is_active == True)  # noqa: E712
+            .first()
+            is not None
+        )
+        if has_reports:
+            return None, "CEO / Admin", "admin"
+
+        # Check if there is a designated QC Lead in the org (another QC who has reports)
+        qc_q = db.query(User).filter(
+            User.is_active == True,  # noqa: E712
+            User.id != applicant.id,
+            User.role == UserRole.QC_REVIEWER,
+        )
+        if applicant.organization_id:
+            qc_q = qc_q.filter(User.organization_id == applicant.organization_id)
+        for peer in qc_q.all():
+            peer_has_reports = (
+                db.query(User.id)
+                .filter(User.manager_id == peer.id, User.is_active == True)  # noqa: E712
+                .first()
+                is not None
+            )
+            if peer_has_reports:
+                return peer.id, f"{peer.name} (QC Lead)", "qc_lead"
+
+        # Fallback for unassigned QC Reviewer: HR Manager
+        if _has_active_hr():
+            return None, "HR Manager", "hr"
+        return None, "CEO / Admin", "admin"
+
+    # 4. Team Lead -> Assigned Project Manager (Fallback: HR Manager)
     if rk in TL_ROLES:
-        if applicant.manager_id:
+        if applicant.manager_id and applicant.manager_id != applicant.id:
             mgr = db.get(User, applicant.manager_id)
-            if mgr and mgr.is_active and _normalize_role(mgr.role) in (PM_ROLES | {"admin"}):
+            if mgr and mgr.is_active and _normalize_role(mgr.role) in PM_ROLES:
                 return mgr.id, f"{mgr.name} (Project Manager)", "project_manager"
+        if _has_active_hr():
+            return None, "HR Manager", "hr"
         return None, "Project Manager", "project_manager"
 
-    # 4. Employee / Engineer -> their Team Lead (via team.team_lead_id or manager_id)
+    # 5. Employee / Engineer -> Assigned Team Lead (via team.team_lead_id or manager_id), Fallback: HR Manager
     if applicant.team_id:
         team = db.get(OrgTeam, applicant.team_id)
         if team and team.team_lead_id and team.team_lead_id != applicant.id:
@@ -112,36 +182,41 @@ def _resolve_required_approver(db: Session, applicant: User) -> Tuple[Optional[s
         mgr = db.get(User, applicant.manager_id)
         if mgr and mgr.is_active:
             mgr_rk = _normalize_role(mgr.role)
-            lbl = "Team Lead" if mgr_rk in TL_ROLES else "Project Manager" if mgr_rk in PM_ROLES else "Admin"
-            return mgr.id, f"{mgr.name} ({lbl})", mgr_rk
+            if mgr_rk in TL_ROLES:
+                return mgr.id, f"{mgr.name} (Team Lead)", "team_lead"
+            if mgr_rk in PM_ROLES:
+                return mgr.id, f"{mgr.name} (Project Manager)", "project_manager"
 
-    # Fallback when employee has no assigned Team Lead yet
-    return None, "Team Lead / Admin", "team_lead"
+    # Fallback when employee has no assigned Team Lead: HR Manager
+    if _has_active_hr():
+        return None, "HR Manager", "hr"
+    return None, "CEO / Admin", "admin"
 
 
 def _can_user_approve_request(db: Session, approver: User, applicant: User) -> bool:
-    """Enforce strict hierarchy approval: no self-approval; HR monitors unless explicitly assigned."""
+    """Enforce strict Approval Matrix: only the resolved approver (never self, no blanket Admin override)."""
     if approver.id == applicant.id:
         return False
 
     approver_rk = _normalize_role(approver.role)
     specific_id, _label, required_rk = _resolve_required_approver(db, applicant)
 
-    # Exact assigned hierarchy approver (Team Lead, Project Manager, or QC Lead)
+    # Exact assigned hierarchy approver (Assigned Team Lead, Project Manager, or QC Lead)
     if specific_id:
-        if approver.id == specific_id:
-            return True
-        # Admin can act as org-level escalation fallback
-        return approver_rk == "admin"
+        return approver.id == specific_id
 
-    # Role-level approver (when applicant reports to a role tier like Admin or unassigned PM/TL)
+    # Role-tier approver (HR Manager fallback/PM approver, or CEO/Admin for HR/QC Lead/Admin)
     if required_rk == "admin":
         return approver_rk == "admin"
+    if required_rk == "hr":
+        return approver_rk == "hr"
     if required_rk == "project_manager":
-        return approver_rk in PM_ROLES or approver_rk == "admin"
+        return approver_rk in PM_ROLES
     if required_rk == "team_lead":
-        return approver_rk in TL_ROLES or approver_rk in PM_ROLES or approver_rk == "admin"
-    return approver_rk == "admin"
+        return approver_rk in TL_ROLES
+    if required_rk == "qc_lead":
+        return approver_rk in QC_ROLES and _is_qc_lead(db, approver)
+    return False
 
 
 def _user_has_approval_or_monitor_tab(db: Session, user: User) -> Tuple[bool, bool]:
@@ -260,9 +335,11 @@ def apply_leave(
         target_roles = (
             [UserRole.ADMIN]
             if required_rk == "admin"
-            else [UserRole.PROJECT_MANAGER, UserRole.PRODUCT_ENGINEER, UserRole.ADMIN]
+            else [UserRole.HR]
+            if required_rk == "hr"
+            else [UserRole.PROJECT_MANAGER]
             if required_rk == "project_manager"
-            else [UserRole.TEAM_LEAD, UserRole.ADMIN]
+            else [UserRole.TEAM_LEAD]
         )
         q = db.query(User).filter(
             User.is_active == True,  # noqa: E712
