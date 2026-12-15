@@ -224,6 +224,7 @@ export default function ClientDashboard() {
 
   // Identity
   const [userName, setUserName] = useState<string>(tokenManager.getUserName() || 'Client');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [userEmail, setUserEmail] = useState<string>('');
 
   // Primary Client Portal Navigation: Dashboard (landing), My Projects, Uploads, Support
@@ -835,14 +836,39 @@ export default function ClientDashboard() {
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => setIsSubmitModalOpen(true)}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Submit New Project</span>
-            </button>
+            {/* Client Profile Pill & Sign Out Dropdown (matches Admin/HR header) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-lg border border-slate-800 bg-[#141520] hover:border-slate-700 text-xs text-slate-200 transition-colors"
+              >
+                <span className="w-6 h-6 rounded-md bg-emerald-600/90 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                  {(userName || 'C').charAt(0).toUpperCase()}
+                </span>
+                <span className="font-medium max-w-[140px] truncate">{userName}</span>
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 mt-2 w-52 bg-[#141520] border border-slate-800 rounded-lg shadow-xl z-40 py-1.5">
+                  <div className="px-3 py-2 border-b border-slate-800">
+                    <div className="text-xs font-semibold text-white truncate">{userName}</div>
+                    <div className="text-[10px] text-slate-400">Client Portal</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      void handleLogout();
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -863,6 +889,24 @@ export default function ClientDashboard() {
           {/* ══ SECTION 0: COMMON DASHBOARD (landing) ══ */}
           {activeNav === 'dashboard' && (
             <div className="space-y-6">
+              {/* Dashboard Action Header with Submit New Project button */}
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141520] border border-slate-800 rounded-lg px-5 py-3.5">
+                <div>
+                  <h2 className="text-sm font-semibold text-white">Welcome, {userName}</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Track your active millwork projects, deliverables, and submit new project requests.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsSubmitModalOpen(true)}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center gap-1.5 shadow-md shadow-indigo-600/20 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Submit New Project</span>
+                </button>
+              </div>
+
               {/* KPI cards */}
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                 {[

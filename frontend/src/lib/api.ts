@@ -3761,6 +3761,8 @@ export interface LeaveRequestRecord {
   status: 'Pending' | 'Approved' | 'Rejected' | 'pending' | 'approved' | 'rejected' | string;
   approved_by?: string | null;
   approver_name?: string | null;
+  required_approver_name?: string | null;
+  can_current_user_approve?: boolean;
   created_at?: string | null;
 }
 
@@ -3913,11 +3915,11 @@ export const hrLeaveAPI = {
       body: JSON.stringify(payload),
     }),
   list: (all = false) =>
-    apiFetch<{ items: LeaveRequestRecord[]; total: number; can_approve: boolean }>(
+    apiFetch<{ items: LeaveRequestRecord[]; total: number; can_approve: boolean; is_hr_monitor?: boolean }>(
       `/hr/leave/my-leaves${all ? '?all=true' : ''}`
     ),
   getTeamLeaves: () =>
-    apiFetch<{ items: LeaveRequestRecord[]; total: number }>('/hr/leave/team-leaves'),
+    apiFetch<{ items: LeaveRequestRecord[]; total: number; is_hr_monitor?: boolean }>('/hr/leave/team-leaves'),
   approve: (leaveId: string, status: 'Approved' | 'Rejected' = 'Approved') =>
     apiFetch<LeaveRequestRecord>(`/hr/leave/${leaveId}/approve`, {
       method: 'PATCH',

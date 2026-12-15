@@ -1,14 +1,24 @@
 """
-Phase 2: HR Leave Management Router (FastAPI + SQLAlchemy).
+Phase 2: Hierarchy-Driven HR Leave Management Router (FastAPI + SQLAlchemy).
+Approval Hierarchy:
+  - Employee (engineer/user/field/sales/finance) -> Team Lead (manager_id or OrgTeam.team_lead_id)
+  - Team Lead -> Project Manager (manager_id, fallback to PM/Admin)
+  - QC Reviewer / QC Engineer (with QC Lead manager_id) -> QC Team Lead
+  - QC Lead / QC Manager (top of QC) -> Admin
+  - Project Manager -> Admin
+  - HR -> Admin
+  - HR can monitor ALL leave requests across the organization and receives notifications
+    on every leave application and approval/rejection; approved leaves appear in Unified Calendar.
+
 Endpoints:
-  - POST  /api/v1/hr/leave/apply              (creates Pending request + calculates total_days)
-  - GET   /api/v1/hr/leave/my-leaves          (user's leave history; optional ?all=true for approvers)
-  - GET   /api/v1/hr/leave/team-leaves        (pending requests for logged-in Manager / HR / Admin)
-  - PATCH /api/v1/hr/leave/{leave_id}/approve (accepts {"status": "Approved" | "Rejected"})
+  - POST  /api/v1/hr/leave/apply              (creates Pending request + notifies assigned approver & HR)
+  - GET   /api/v1/hr/leave/my-leaves          (user's leave history + can_approve flag)
+  - GET   /api/v1/hr/leave/team-leaves        (hierarchy-scoped pending approvals, or full org monitor for HR)
+  - PATCH /api/v1/hr/leave/{leave_id}/approve (enforces hierarchy approver + notifies employee & HR)
 """
 
 from datetime import date
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -17,13 +27,16 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.database import get_db
-from app.dependencies.auth import _normalize_role, require_role
-from app.models.hr_social import LeaveRequest
-from app.models.user import User
+from app.dependencies.auth import _normalize_role
+from app.models.hr_social import LeaveRequest, OrgTeam
+from app.models.user import User, UserRole
 
 router = APIRouter(prefix="/hr/leave", tags=["HR Leave Management"])
 
-APPROVER_ROLES = {"admin", "hr", "product_engineer", "team_lead", "project_manager"}
+PM_ROLES = {"project_manager", "pm", "product_engineer", "operations_head"}
+TL_ROLES = {"team_lead", "tl"}
+QC_ROLES = {"qc", "qc_reviewer"}
+EMPLOYEE_ROLES = {"engineer", "employee", "user", "field", "sales", "finance"}
 
 
 class LeaveApplyPayload(BaseModel):
@@ -35,7 +48,7 @@ class LeaveApplyPayload(BaseModel):
 
 class LeaveApprovePayload(BaseModel):
     status: Optional[str] = None     # 'Approved' | 'Rejected'
-    decision: Optional[str] = None   # legacy alias supported for backwards compatibility
+    decision: Optional[str] = None   # legacy alias
 
 
 def _calculate_total_days(start_date: Optional[date], end_date: Optional[date]) -> int:
@@ -44,11 +57,112 @@ def _calculate_total_days(start_date: Optional[date], end_date: Optional[date]) 
     return max(1, (end_date - start_date).days + 1)
 
 
+def _is_qc_lead(db: Session, user: User) -> bool:
+    """A QC user is a QC Lead if they have QC engineers reporting to them, or no QC manager above them."""
+    if _normalize_role(user.role) not in QC_ROLES:
+        return False
+    if user.manager_id:
+        mgr = db.get(User, user.manager_id)
+        if mgr and _normalize_role(mgr.role) in QC_ROLES:
+            return False
+    has_qc_reports = (
+        db.query(User.id)
+        .filter(User.manager_id == user.id, User.is_active == True)  # noqa: E712
+        .first()
+        is not None
+    )
+    return has_qc_reports or not user.manager_id
+
+
+def _resolve_required_approver(db: Session, applicant: User) -> Tuple[Optional[str], str, str]:
+    """
+    Determine who must approve `applicant`'s leave based on the reporting hierarchy.
+    Returns: (specific_approver_user_id_or_None, required_approver_label, required_approver_role_key)
+    """
+    rk = _normalize_role(applicant.role)
+
+    # 1. Project Manager, HR, or Admin -> Admin approves
+    if rk in PM_ROLES or rk == "hr" or rk == "admin":
+        return None, "Admin", "admin"
+
+    # 2. QC roles: QC Reviewer under a QC Lead -> QC Lead; QC Lead / Manager -> Admin
+    if rk in QC_ROLES:
+        if applicant.manager_id:
+            mgr = db.get(User, applicant.manager_id)
+            if mgr and mgr.is_active and _normalize_role(mgr.role) in QC_ROLES:
+                return mgr.id, f"{mgr.name} (QC Lead)", "qc_lead"
+        return None, "Admin", "admin"
+
+    # 3. Team Lead -> their Project Manager (fallback to any PM, then Admin)
+    if rk in TL_ROLES:
+        if applicant.manager_id:
+            mgr = db.get(User, applicant.manager_id)
+            if mgr and mgr.is_active and _normalize_role(mgr.role) in (PM_ROLES | {"admin"}):
+                return mgr.id, f"{mgr.name} (Project Manager)", "project_manager"
+        return None, "Project Manager", "project_manager"
+
+    # 4. Employee / Engineer -> their Team Lead (via team.team_lead_id or manager_id)
+    if applicant.team_id:
+        team = db.get(OrgTeam, applicant.team_id)
+        if team and team.team_lead_id and team.team_lead_id != applicant.id:
+            tl = db.get(User, team.team_lead_id)
+            if tl and tl.is_active:
+                return tl.id, f"{tl.name} (Team Lead)", "team_lead"
+    if applicant.manager_id and applicant.manager_id != applicant.id:
+        mgr = db.get(User, applicant.manager_id)
+        if mgr and mgr.is_active:
+            mgr_rk = _normalize_role(mgr.role)
+            lbl = "Team Lead" if mgr_rk in TL_ROLES else "Project Manager" if mgr_rk in PM_ROLES else "Admin"
+            return mgr.id, f"{mgr.name} ({lbl})", mgr_rk
+
+    # Fallback when employee has no assigned Team Lead yet
+    return None, "Team Lead / Admin", "team_lead"
+
+
+def _can_user_approve_request(db: Session, approver: User, applicant: User) -> bool:
+    """Enforce strict hierarchy approval: no self-approval; HR monitors unless explicitly assigned."""
+    if approver.id == applicant.id:
+        return False
+
+    approver_rk = _normalize_role(approver.role)
+    specific_id, _label, required_rk = _resolve_required_approver(db, applicant)
+
+    # Exact assigned hierarchy approver (Team Lead, Project Manager, or QC Lead)
+    if specific_id:
+        if approver.id == specific_id:
+            return True
+        # Admin can act as org-level escalation fallback
+        return approver_rk == "admin"
+
+    # Role-level approver (when applicant reports to a role tier like Admin or unassigned PM/TL)
+    if required_rk == "admin":
+        return approver_rk == "admin"
+    if required_rk == "project_manager":
+        return approver_rk in PM_ROLES or approver_rk == "admin"
+    if required_rk == "team_lead":
+        return approver_rk in TL_ROLES or approver_rk in PM_ROLES or approver_rk == "admin"
+    return approver_rk == "admin"
+
+
+def _user_has_approval_or_monitor_tab(db: Session, user: User) -> Tuple[bool, bool]:
+    """Return (can_view_approvals_tab, is_hr_monitor_only)."""
+    rk = _normalize_role(user.role)
+    if rk == "hr":
+        return True, True
+    if rk == "admin" or rk in PM_ROLES or rk in TL_ROLES:
+        return True, False
+    if rk in QC_ROLES and _is_qc_lead(db, user):
+        return True, False
+    return False, False
+
+
 def _serialize_leave(
     req: LeaveRequest,
     user_name: Optional[str] = None,
     approver_name: Optional[str] = None,
     user_role: Optional[str] = None,
+    required_approver_name: Optional[str] = None,
+    can_current_user_approve: bool = False,
 ) -> Dict[str, Any]:
     total_days = _calculate_total_days(req.start_date, req.end_date)
     return {
@@ -65,8 +179,40 @@ def _serialize_leave(
         "status": req.status,
         "approved_by": req.approved_by,
         "approver_name": approver_name,
+        "required_approver_name": required_approver_name,
+        "can_current_user_approve": can_current_user_approve,
         "created_at": req.created_at.isoformat() if req.created_at else None,
     }
+
+
+def _notify_hr_monitors(
+    db: Session,
+    organization_id: Optional[str],
+    exclude_ids: set[str],
+    notif_type: str,
+    title: str,
+    message: str,
+    leave_id: str,
+) -> None:
+    """Always notify HR monitors of leave applications and approval/rejection outcomes."""
+    from app.api.v1.endpoints.notifications import create_unified_notification
+
+    hr_q = db.query(User).filter(User.is_active == True, User.role == UserRole.HR)  # noqa: E712
+    if organization_id:
+        hr_q = hr_q.filter(User.organization_id == organization_id)
+    for hr_user in hr_q.limit(10).all():
+        if hr_user.id in exclude_ids:
+            continue
+        create_unified_notification(
+            db,
+            user_id=hr_user.id,
+            notif_type=notif_type,
+            title=title,
+            message=message,
+            entity_type="leave_request",
+            entity_id=leave_id,
+            action_url="/dashboard/hr/leave",
+        )
 
 
 @router.post("/apply", status_code=status.HTTP_201_CREATED)
@@ -91,32 +237,74 @@ def apply_leave(
     )
     db.add(req)
     db.flush()
-    # Notify HR/Admin approvers about the new leave application
-    from app.api.v1.endpoints.notifications import create_unified_notification
-    from app.models.user import UserRole
 
-    approvers_q = db.query(User).filter(
-        User.is_active == True,  # noqa: E712
-        User.id != current_user.id,
-        User.role.in_([UserRole.ADMIN, UserRole.HR]),
-    )
-    if current_user.organization_id:
-        approvers_q = approvers_q.filter(User.organization_id == current_user.organization_id)
-    for approver in approvers_q.limit(10).all():
+    from app.api.v1.endpoints.notifications import create_unified_notification
+
+    specific_approver_id, required_label, required_rk = _resolve_required_approver(db, current_user)
+    notified_ids: set[str] = {current_user.id}
+
+    # 1. Notify the hierarchy approver(s)
+    if specific_approver_id:
         create_unified_notification(
             db,
-            user_id=approver.id,
+            user_id=specific_approver_id,
             notif_type="leave_applied",
-            title=f"Leave Request from {current_user.name}",
+            title=f"Leave Approval Needed: {current_user.name}",
             message=f"{req.leave_type} ({req.start_date} to {req.end_date}): {req.reason[:140]}",
             entity_type="leave_request",
             entity_id=req.id,
             action_url="/dashboard/hr/leave",
         )
+        notified_ids.add(specific_approver_id)
+    else:
+        target_roles = (
+            [UserRole.ADMIN]
+            if required_rk == "admin"
+            else [UserRole.PROJECT_MANAGER, UserRole.PRODUCT_ENGINEER, UserRole.ADMIN]
+            if required_rk == "project_manager"
+            else [UserRole.TEAM_LEAD, UserRole.ADMIN]
+        )
+        q = db.query(User).filter(
+            User.is_active == True,  # noqa: E712
+            User.id != current_user.id,
+            User.role.in_(target_roles),
+        )
+        if current_user.organization_id:
+            q = q.filter(User.organization_id == current_user.organization_id)
+        for appr in q.limit(10).all():
+            create_unified_notification(
+                db,
+                user_id=appr.id,
+                notif_type="leave_applied",
+                title=f"Leave Approval Needed: {current_user.name}",
+                message=f"{req.leave_type} ({req.start_date} to {req.end_date}): {req.reason[:140]}",
+                entity_type="leave_request",
+                entity_id=req.id,
+                action_url="/dashboard/hr/leave",
+            )
+            notified_ids.add(appr.id)
+
+    # 2. Notify HR monitors of every leave application
+    _notify_hr_monitors(
+        db,
+        current_user.organization_id,
+        notified_ids,
+        notif_type="leave_applied",
+        title=f"Leave Applied: {current_user.name}",
+        message=f"{req.leave_type} ({req.start_date} to {req.end_date}) — awaiting approval from {required_label}.",
+        leave_id=req.id,
+    )
+
     db.commit()
     db.refresh(req)
     role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
-    return _serialize_leave(req, current_user.name, user_role=role_val)
+    return _serialize_leave(
+        req,
+        current_user.name,
+        user_role=role_val,
+        required_approver_name=required_label,
+        can_current_user_approve=False,
+    )
 
 
 @router.get("/my-leaves")
@@ -125,60 +313,97 @@ def list_leaves(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    role = _normalize_role(current_user.role)
-    q = db.query(LeaveRequest, User.name, User.role).join(User, User.id == LeaveRequest.user_id)
-    if all_requests and role in APPROVER_ROLES:
+    can_view_tab, is_hr_monitor = _user_has_approval_or_monitor_tab(db, current_user)
+    q = db.query(LeaveRequest, User).join(User, User.id == LeaveRequest.user_id)
+    if all_requests and can_view_tab:
         if current_user.organization_id:
             q = q.filter(User.organization_id == current_user.organization_id)
     else:
         q = q.filter(LeaveRequest.user_id == current_user.id)
 
     rows = q.order_by(LeaveRequest.created_at.desc()).limit(100).all()
-    approver_ids = {r.approved_by for r, _, _ in rows if r.approved_by}
+    approver_ids = {r.approved_by for r, _ in rows if r.approved_by}
     approver_map = (
         {u.id: u.name for u in db.query(User).filter(User.id.in_(approver_ids)).all()}
         if approver_ids
         else {}
     )
-    items = [
-        _serialize_leave(
-            req,
-            uname,
-            approver_map.get(req.approved_by),
-            urole.value if hasattr(urole, "value") else str(urole),
+    items = []
+    for req, emp in rows:
+        _, req_label, _ = _resolve_required_approver(db, emp)
+        can_act = (
+            (req.status or "").lower() == "pending"
+            and _can_user_approve_request(db, current_user, emp)
         )
-        for req, uname, urole in rows
-    ]
-    return {"items": items, "total": len(items), "can_approve": role in APPROVER_ROLES}
+        items.append(
+            _serialize_leave(
+                req,
+                emp.name,
+                approver_map.get(req.approved_by),
+                emp.role.value if hasattr(emp.role, "value") else str(emp.role),
+                required_approver_name=req_label,
+                can_current_user_approve=can_act,
+            )
+        )
+    return {
+        "items": items,
+        "total": len(items),
+        "can_approve": can_view_tab,
+        "is_hr_monitor": is_hr_monitor,
+    }
 
 
 @router.get("/team-leaves")
 def get_team_pending_leaves(
     db: Session = Depends(get_db),
-    current_user: User = Depends(
-        require_role(["admin", "hr", "product_engineer", "team_lead", "project_manager"])
-    ),
+    current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Return all pending leave requests for the logged-in Manager / HR / Admin."""
-    q = (
-        db.query(LeaveRequest, User.name, User.role)
-        .join(User, User.id == LeaveRequest.user_id)
-        .filter(func.lower(LeaveRequest.status) == "pending")
-    )
+    """
+    Return hierarchy-scoped pending leaves for Team Leads / PMs / QC Leads / Admins,
+    or ALL organization leave requests (monitoring view) for HR.
+    """
+    can_view_tab, is_hr_monitor = _user_has_approval_or_monitor_tab(db, current_user)
+    if not can_view_tab:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have leave approval or monitoring access.",
+        )
+
+    q = db.query(LeaveRequest, User).join(User, User.id == LeaveRequest.user_id)
+    if not is_hr_monitor:
+        q = q.filter(func.lower(LeaveRequest.status) == "pending")
     if current_user.organization_id:
         q = q.filter(User.organization_id == current_user.organization_id)
 
-    rows = q.order_by(LeaveRequest.created_at.desc()).limit(100).all()
-    items = [
-        _serialize_leave(
-            req,
-            uname,
-            None,
-            urole.value if hasattr(urole, "value") else str(urole),
+    rows = q.order_by(LeaveRequest.created_at.desc()).limit(150).all()
+    approver_ids = {r.approved_by for r, _ in rows if r.approved_by}
+    approver_map = (
+        {u.id: u.name for u in db.query(User).filter(User.id.in_(approver_ids)).all()}
+        if approver_ids
+        else {}
+    )
+
+    items: List[Dict[str, Any]] = []
+    for req, emp in rows:
+        can_act = (
+            (req.status or "").lower() == "pending"
+            and _can_user_approve_request(db, current_user, emp)
         )
-        for req, uname, urole in rows
-    ]
-    return {"items": items, "total": len(items)}
+        # Non-HR approvers only see pending requests they are authorized to approve in the hierarchy
+        if not is_hr_monitor and not can_act:
+            continue
+        _, req_label, _ = _resolve_required_approver(db, emp)
+        items.append(
+            _serialize_leave(
+                req,
+                emp.name,
+                approver_map.get(req.approved_by),
+                emp.role.value if hasattr(emp.role, "value") else str(emp.role),
+                required_approver_name=req_label,
+                can_current_user_approve=can_act,
+            )
+        )
+    return {"items": items, "total": len(items), "is_hr_monitor": is_hr_monitor}
 
 
 @router.patch("/{leave_id}/approve")
@@ -192,12 +417,15 @@ def approve_or_reject_leave(
     if not req:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Leave request not found.")
 
-    role = _normalize_role(current_user.role)
-    is_assigned_approver = bool(req.approved_by and req.approved_by == current_user.id)
-    if role not in APPROVER_ROLES and not is_assigned_approver:
+    emp = db.get(User, req.user_id)
+    if not emp:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Applicant not found.")
+
+    if not _can_user_approve_request(db, current_user, emp):
+        _, required_label, _ = _resolve_required_approver(db, emp)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the assigned approver or HR/Admin/Manager can approve or reject leave requests.",
+            detail=f"Hierarchy policy: {emp.name}'s leave must be approved by {required_label}.",
         )
 
     raw_decision = (payload.status or payload.decision or "").strip().lower()
@@ -210,8 +438,10 @@ def approve_or_reject_leave(
     normalized_status = "Approved" if raw_decision == "approved" else "Rejected"
     req.status = normalized_status
     req.approved_by = current_user.id
+
     from app.api.v1.endpoints.notifications import create_unified_notification
 
+    # 1. Notify the applicant
     create_unified_notification(
         db,
         user_id=req.user_id,
@@ -222,11 +452,28 @@ def approve_or_reject_leave(
         entity_id=req.id,
         action_url="/dashboard/hr/leave",
     )
+
+    # 2. Notify HR monitors so HR tracks every approval/rejection & sees approved leaves in Calendar
+    _notify_hr_monitors(
+        db,
+        emp.organization_id,
+        {current_user.id, req.user_id},
+        notif_type=f"leave_{normalized_status.lower()}",
+        title=f"Leave {normalized_status}: {emp.name}",
+        message=f"{emp.name}'s {req.leave_type} leave ({req.start_date} to {req.end_date}) was {normalized_status.lower()} by {current_user.name}.",
+        leave_id=req.id,
+    )
+
     db.commit()
     db.refresh(req)
 
-    emp = db.get(User, req.user_id)
-    emp_role = (
-        emp.role.value if emp and hasattr(emp.role, "value") else (str(emp.role) if emp else None)
+    emp_role = emp.role.value if hasattr(emp.role, "value") else str(emp.role)
+    _, req_label, _ = _resolve_required_approver(db, emp)
+    return _serialize_leave(
+        req,
+        emp.name,
+        current_user.name,
+        emp_role,
+        required_approver_name=req_label,
+        can_current_user_approve=False,
     )
-    return _serialize_leave(req, emp.name if emp else None, current_user.name, emp_role)

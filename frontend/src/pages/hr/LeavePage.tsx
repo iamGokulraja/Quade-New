@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Check, Plus, Send, X } from 'lucide-react';
+import { Calendar, Check, Eye, Plus, Send, X } from 'lucide-react';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { hrLeaveAPI, LeaveRequestRecord } from '../../lib/api';
 
@@ -48,6 +49,8 @@ export default function LeavePage() {
     enabled: canApprove,
     staleTime: 15_000,
   });
+
+  const isHrMonitor = Boolean(myLeavesData?.is_hr_monitor || teamLeavesData?.is_hr_monitor);
 
   const applyMutation = useMutation({
     mutationFn: () =>
@@ -100,17 +103,26 @@ export default function LeavePage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-white text-xs font-semibold transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Apply Leave</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/dashboard/calendar"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#25273a] bg-[#101116] hover:border-[#a98ae8]/50 text-slate-200 text-xs font-medium transition-colors"
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#a98ae8]" />
+              <span>Leave Calendar</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#a98ae8] hover:bg-[#9a78e0] text-white text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Apply Leave</span>
+            </button>
+          </div>
         </div>
 
         {error && !modalOpen && (
@@ -144,7 +156,8 @@ export default function LeavePage() {
                       : 'bg-[#101116] text-slate-400 hover:text-slate-200 border border-[#25273a]'
                   }`}
                 >
-                  <span>Pending Approvals</span>
+                  {isHrMonitor && <Eye className="w-3.5 h-3.5" />}
+                  <span>{isHrMonitor ? 'Org Leave Monitor' : 'Pending Approvals'}</span>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
                       activeTab === 'pending'
@@ -168,6 +181,7 @@ export default function LeavePage() {
                   <th className="py-2.5 px-4">Dates</th>
                   <th className="py-2.5 px-4 text-center">Days</th>
                   <th className="py-2.5 px-4">Reason</th>
+                  <th className="py-2.5 px-4">Approver</th>
                   <th className="py-2.5 px-4 text-right">Status</th>
                   {canApprove && activeTab === 'pending' && (
                     <th className="py-2.5 px-4 text-right">Action</th>
@@ -208,6 +222,11 @@ export default function LeavePage() {
                         <td className="py-2.5 px-4 text-slate-400 max-w-xs truncate" title={req.reason}>
                           {req.reason}
                         </td>
+                        <td className="py-2.5 px-4 text-slate-300">
+                          {st === 'Pending'
+                            ? req.required_approver_name || 'Reporting Manager'
+                            : req.approver_name || req.required_approver_name || '—'}
+                        </td>
                         <td className="py-2.5 px-4 text-right">
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
@@ -223,30 +242,38 @@ export default function LeavePage() {
                         </td>
                         {canApprove && activeTab === 'pending' && (
                           <td className="py-2.5 px-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={decideMutation.isPending}
-                                onClick={() =>
-                                  decideMutation.mutate({ id: req.id, status: 'Approved' })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600/30 text-[11px] font-semibold disabled:opacity-50"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                disabled={decideMutation.isPending}
-                                onClick={() =>
-                                  decideMutation.mutate({ id: req.id, status: 'Rejected' })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600/30 text-[11px] font-semibold disabled:opacity-50"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                                Reject
-                              </button>
-                            </div>
+                            {req.can_current_user_approve && st === 'Pending' ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={decideMutation.isPending}
+                                  onClick={() =>
+                                    decideMutation.mutate({ id: req.id, status: 'Approved' })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600/30 text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={decideMutation.isPending}
+                                  onClick={() =>
+                                    decideMutation.mutate({ id: req.id, status: 'Rejected' })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600/20 text-rose-300 border border-rose-500/40 hover:bg-rose-600/30 text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">
+                                {st === 'Pending'
+                                  ? `Awaiting ${req.required_approver_name || 'Approver'}`
+                                  : `By ${req.approver_name || 'Approver'}`}
+                              </span>
+                            )}
                           </td>
                         )}
                       </tr>
