@@ -100,7 +100,7 @@ function getNavigationForRole(rawRole?: string | null): NavItem[] {
       { label: 'Projects', to: '/dashboard/product-engineer?tab=projects', icon: FolderKanban },
       { label: 'Work Orders', to: '/dashboard/product-engineer?tab=work-orders', icon: ListChecks },
       { label: 'Review Queue', to: '/dashboard/product-engineer?tab=review-queue', icon: ClipboardCheck },
-      { label: 'KPI & Performance', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
+      { label: 'My KPI', to: '/dashboard/hr/kpi', icon: Award, matchPaths: ['/dashboard/hr/kpi'] },
       { label: 'Attendance', to: '/dashboard/hr/attendance', icon: Clock, matchPaths: ['/dashboard/hr/attendance'] },
       { label: 'Leave Management', to: '/dashboard/hr/leave', icon: Calendar, matchPaths: ['/dashboard/hr/leave', '/dashboard/employee/leave'] },
       { label: 'Calendar', to: '/dashboard/calendar', icon: Calendar, matchPaths: ['/dashboard/calendar'] },

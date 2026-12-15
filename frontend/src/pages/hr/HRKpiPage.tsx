@@ -43,7 +43,7 @@ export default function HRKpiPage() {
   const isHrRole = userRole === 'hr';
   const isAdminRole = userRole === 'admin';
   const hideMyKpi = isHrRole || isAdminRole;
-  const canManageSettings = isHrRole || isAdminRole || userRole === 'operations_head';
+  const canManageSettings = isHrRole || isAdminRole;
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [year, setYear] = useState(now.getFullYear());
   const [activeTab, setActiveTab] = useState<'my' | 'team' | 'settings'>(hideMyKpi ? 'team' : 'my');
@@ -61,8 +61,8 @@ export default function HRKpiPage() {
     staleTime: 20_000,
   });
 
-  const canLock = isHrRole || isAdminRole || Boolean(myKpi?.can_lock);
-  const canViewTeam = isHrRole || isAdminRole || Boolean(myKpi?.can_view_team);
+  const canLock = isHrRole || isAdminRole;
+  const canViewTeam = isHrRole || isAdminRole;
 
   const { data: teamKpi, isLoading: loadingTeam } = useQuery({
     queryKey: ['hr', 'kpi', 'team', month, year],

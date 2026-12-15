@@ -544,7 +544,7 @@ def get_my_kpi_score(
         raise HTTPException(status_code=403, detail="This role does not receive a personal KPI score.")
     result = calculate_employee_kpi(db, current_user, m, y)
     result["can_lock"] = role in {"admin", "hr"}
-    result["can_view_team"] = role in {"admin", "hr", "project_manager", "pm", "team_lead", "product_engineer"}
+    result["can_view_team"] = role in {"admin", "hr"}
     return result
 
 
@@ -557,9 +557,7 @@ def get_team_kpi_scores(
     team_id: Optional[str] = Query(default=None),
     project_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(
-        require_role(["admin", "hr", "project_manager", "pm", "team_lead", "product_engineer"])
-    ),
+    current_user: User = Depends(require_role(["admin", "hr"])),
 ) -> Dict[str, Any]:
     today = datetime.now(IST).date()
     m = month or today.month
