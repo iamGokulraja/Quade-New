@@ -35,6 +35,7 @@ from app.models.operations import WorkOrder
 from app.models.user import User
 from app.services.ai_gateway_service import (
     MODEL_CATALOG,
+    check_ai_infra_health,
     ensure_knowledge_base_seeded,
     hybrid_bge_m3_retrieve,
     ingest_custom_document,
@@ -273,6 +274,14 @@ async def list_registered_ai_models(
         "credentials_exposed_to_frontend": False,
         "models": MODEL_CATALOG,
     }
+
+
+@router.get("/infra/health")
+async def get_ai_infrastructure_health(
+    current_user: User = Depends(get_current_user),
+):
+    """Probe production inference servers (vLLM AWQ, SGLang Vision, bge-m3-lite)."""
+    return await check_ai_infra_health()
 
 
 @router.get("/knowledge")

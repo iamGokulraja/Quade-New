@@ -118,6 +118,14 @@ class Settings(BaseModel):
 
     # Box OAuth 2.0 integration
     BOX_CLIENT_ID: str = os.getenv("BOX_CLIENT_ID", "")
+
+    # Production AI Inference Infrastructure (vLLM AWQ + SGLang Vision + bge-m3-lite)
+    VLLM_BASE_URL: str = os.getenv("VLLM_BASE_URL", "")
+    VLLM_MODEL: str = os.getenv("VLLM_MODEL", "meta-llama/Llama-3.3-70B-Instruct-AWQ")
+    SGLANG_VISION_URL: str = os.getenv("SGLANG_VISION_URL", "")
+    SGLANG_VISION_MODEL: str = os.getenv("SGLANG_VISION_MODEL", "Qwen/Qwen2.5-VL-7B-Instruct")
+    EMBEDDING_SERVICE_URL: str = os.getenv("EMBEDDING_SERVICE_URL", "")
+    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-m3")
     BOX_CLIENT_SECRET: str = os.getenv("BOX_CLIENT_SECRET", "")
     BOX_ENTERPRISE_ID: str = os.getenv("BOX_ENTERPRISE_ID", "")
     BOX_REDIRECT_URI: str = os.getenv("BOX_REDIRECT_URI", "http://localhost:3000/dashboard/client")

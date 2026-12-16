@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Draggable from 'react-draggable';
 import {
@@ -23,12 +23,18 @@ import {
   MessageCircle,
   Loader2,
   X,
+  ExternalLink,
+  FolderKanban,
+  ClipboardList,
+  User as UserIcon,
+  Search,
 } from 'lucide-react';
 import {
   aiPlatformAPI,
   quadeAssistAPI,
   tokenManager,
   type AICitationItem,
+  type AISearchResultItem,
   type AssistantDocumentRecord,
 } from '../lib/api';
 
@@ -41,6 +47,7 @@ interface ChatTurn {
   isTechnical?: boolean;
   contextCode?: string | null;
   citations?: AICitationItem[];
+  searchResults?: AISearchResultItem[];
   uncertaintyFlagged?: boolean;
   feedbackGiven?: 1 | -1 | null;
   escalatedQuestionId?: string | null;
@@ -162,6 +169,7 @@ function QuadePetAvatar({ size = 36 }: { size?: number }) {
 
 export default function QuadeAiPetChatbot() {
   const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -327,6 +335,7 @@ export default function QuadeAiPetChatbot() {
           model: res.model,
           isTechnical: res.is_technical,
           citations: res.citations,
+          searchResults: res.search_results,
           uncertaintyFlagged: res.uncertainty_flagged,
           feedbackGiven: null,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -345,6 +354,7 @@ export default function QuadeAiPetChatbot() {
           id: res.message.id,
           sender: 'ai',
           text: res.message.content,
+          searchResults: res.search_results,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
         if (opts?.regenerateMessageId) {
@@ -734,6 +744,57 @@ export default function QuadeAiPetChatbot() {
                         <div key={turn.id} className="space-y-1.5">
                           <div className="rounded-2xl rounded-tl-sm border border-slate-700 bg-[#111C32] px-3.5 py-2.5 text-xs leading-relaxed text-slate-100">
                             {renderFormattedText(turn.text)}
+
+                            {/* Phase 20: Clickable Search Result Links (Projects, Work Orders, Files, Employees) */}
+                            {turn.searchResults && turn.searchResults.length > 0 && (
+                              <div className="mt-2.5 pt-2 border-t border-[#25273a] space-y-1.5">
+                                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#a98ae8] flex items-center gap-1">
+                                  <Search className="w-3 h-3" /> Quick Links ({turn.searchResults.length})
+                                </div>
+                                {turn.searchResults.map((item) => {
+                                  const typeLabel =
+                                    item.type === 'work_order'
+                                      ? 'Work Order'
+                                      : item.type === 'project'
+                                      ? 'Project'
+                                      : item.type === 'file'
+                                      ? 'File'
+                                      : 'Team';
+                                  const TypeIcon =
+                                    item.type === 'project'
+                                      ? FolderKanban
+                                      : item.type === 'work_order'
+                                      ? ClipboardList
+                                      : item.type === 'file'
+                                      ? FileText
+                                      : UserIcon;
+                                  return (
+                                    <button
+                                      key={`${turn.id}-${item.type}-${item.id}`}
+                                      type="button"
+                                      onClick={() => navigate(item.link)}
+                                      className="group flex w-full items-center justify-between gap-2 rounded-lg bg-[#141520] border border-[#25273a] hover:border-[#a98ae8] px-2.5 py-1.5 text-left transition-colors"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#a98ae8]/15 text-[#a98ae8]">
+                                          <TypeIcon className="w-3.5 h-3.5" />
+                                        </span>
+                                        <div className="min-w-0">
+                                          <div className="text-[11px] font-medium text-slate-100 group-hover:text-white truncate">
+                                            {item.title}
+                                          </div>
+                                          <div className="text-[10px] text-slate-400 flex items-center gap-1.5 truncate">
+                                            <span className="text-[#a98ae8] font-medium">{typeLabel}</span>
+                                            {item.subtitle && <span>· {item.subtitle}</span>}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-500 group-hover:text-[#a98ae8] transition-colors" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
 
                             {/* RAG Citations */}
                             {turn.citations && turn.citations.length > 0 && (

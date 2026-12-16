@@ -1947,13 +1947,24 @@ export interface AICitationItem {
   score: number
 }
 
+export interface AISearchResultItem {
+  type: 'project' | 'work_order' | 'file' | 'user' | string
+  id: string
+  title: string
+  subtitle?: string
+  status?: string
+  link: string
+}
+
 export interface AskQuadeAIResponseRecord {
   log_id?: string
   answer: string
   model: string
   embedding_model?: string
   is_technical?: boolean
-  intent_mode?: 'friendly_chat' | 'technical_rag'
+  intent_mode?: 'friendly_chat' | 'technical_rag' | 'search'
+  detected_language?: string
+  search_results?: AISearchResultItem[]
   context_work_order_code?: string | null
   context_summary?: string | null
   citations?: AICitationItem[]
@@ -4212,6 +4223,18 @@ export const hrKpiAPI = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  refresh: (month?: number, year?: number) => {
+    const qs = new URLSearchParams();
+    if (month) qs.set('month', String(month));
+    if (year) qs.set('year', String(year));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<{
+      status: string;
+      month: number;
+      year: number;
+      message: string;
+    }>(`/hr/kpi/refresh${suffix}`, { method: 'POST' });
+  },
   getSettings: () => apiFetch<KpiSettingsRecord>('/hr/kpi/settings'),
   updateSettings: (payload: KpiSettingsUpdatePayload) =>
     apiFetch<KpiSettingsRecord>('/hr/kpi/settings', {
@@ -4984,6 +5007,8 @@ export const quadeAssistAPI = {
     apiFetch<{
       conversation_id: string;
       language: 'en' | 'ta';
+      detected_language?: string;
+      search_results?: AISearchResultItem[];
       message: AssistantMessageRecord;
     }>('/assistant/chat', {
       method: 'POST',

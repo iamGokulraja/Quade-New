@@ -1,0 +1,138 @@
+version: "3.9"
+
+# QUADE Connect Production AI Inference Stack
+# Services:
+#   1. vllm-chatbot   (port 8001): Llama-3.3-70B-Instruct-AWQ (4-bit AWQ + Prefix Caching + Continuous Batching)
+#   2. sglang-vision  (port 8002): Qwen2.5-VL-7B-Instruct (RadixAttention KV caching for shop drawings)
+#   3. bge-m3-lite    (port 8003): BAAI/bge-m3 via Text Embeddings Inference (batched GPU/ONNX embeddings)
+#
+# Usage:
+#   docker compose -f infra/ai/docker-compose.ai.yml up -d
+
+services:
+  vllm-chatbot:
+    image: vllm/vllm-openai:latest
+    container_name: quade-vllm-chatbot
+    restart: unless-stopped
+    ipc: host
+    ports:
+      - "${VLLM_PORT:-8001}:8000"
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+      - VLLM_ATTENTION_BACKEND=FLASHINFER
+    volumes:
+      - ${AI_MODELS_DIR:-./models}:/models
+      - hf_cache:/root/.cache/huggingface
+    command:
+      - --model
+      - ${VLLM_MODEL_PATH:-meta-llama/Llama-3.3-70B-Instruct-AWQ}
+      - --served-model-name
+      - meta-llama/Llama-3.3-70B-Instruct-AWQ
+      - --quantization
+      - awq_marlin
+      - --dtype
+      - float16
+      - --enable-prefix-caching
+      - --enable-chunked-prefill
+      - --max-model-len
+      - "${VLLM_MAX_MODEL_LEN:-8192}"
+      - --max-num-seqs
+      - "${VLLM_MAX_NUM_SEQS:-128}"
+      - --gpu-memory-utilization
+      - "${VLLM_GPU_MEM_UTIL:-0.90}"
+      - --tensor-parallel-size
+      - "${VLLM_TP_SIZE:-1}"
+      - --api-key
+      - "${LLM_API_KEY:-quade-internal-ai-key}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${VLLM_GPU_ID:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+  sglang-vision:
+    image: lmsysorg/sglang:latest
+    container_name: quade-sglang-vision
+    restart: unless-stopped
+    ipc: host
+    ports:
+      - "${SGLANG_PORT:-8002}:30000"
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - ${AI_MODELS_DIR:-./models}:/models
+      - hf_cache:/root/.cache/huggingface
+    entrypoint: ["python3", "-m", "sglang.launch_server"]
+    command:
+      - --model-path
+      - ${SGLANG_VISION_MODEL_PATH:-Qwen/Qwen2.5-VL-7B-Instruct}
+      - --served-model-name
+      - Qwen/Qwen2.5-VL-7B-Instruct
+      - --host
+      - 0.0.0.0
+      - --port
+      - "30000"
+      - --mem-fraction-static
+      - "${SGLANG_MEM_FRACTION:-0.85}"
+      - --chunked-prefill-size
+      - "4096"
+      - --api-key
+      - "${LLM_API_KEY:-quade-internal-ai-key}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${SGLANG_GPU_ID:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:30000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+  bge-m3-lite:
+    image: ghcr.io/huggingface/text-embeddings-inference:1.6
+    container_name: quade-bge-m3-lite
+    restart: unless-stopped
+    ports:
+      - "${EMBEDDING_PORT:-8003}:80"
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+    volumes:
+      - hf_cache:/data
+    command:
+      - --model-id
+      - BAAI/bge-m3
+      - --dtype
+      - float16
+      - --max-client-batch-size
+      - "64"
+      - --max-batch-tokens
+      - "16384"
+      - --auto-truncate
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${EMBEDDING_GPU_ID:-0}"]
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  hf_cache:

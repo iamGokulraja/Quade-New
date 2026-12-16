@@ -343,3 +343,43 @@ def test_phase19_board_chat_last_50_messages(client, db_session, make_user_heade
     # Must be the LAST 50 messages (15..64) in chronological order
     assert items[0]["message"] == "msg-15"
     assert items[-1]["message"] == "msg-64"
+
+
+def test_fix3_kpi_db_cache_and_background_refresh(client, db_session, make_user_headers):
+    import time
+    from app.models.hr_social import KpiScore
+
+    _, admin_hdr = make_user_headers("fix3-kpi-admin@quade.io", UserRole.ADMIN, name="Fix3 Admin")
+    eng_id, eng_hdr = make_user_headers("fix3-kpi-eng@quade.io", UserRole.ENGINEER, name="Fix3 Eng")
+
+    # 1. First call with use_cache=true calculates and saves unlocked cache row to kpi_scores
+    r1 = client.get("/api/v1/hr/kpi/my-score?use_cache=true", headers=eng_hdr)
+    assert r1.status_code == 200, r1.text
+    m, y = r1.json()["month"], r1.json()["year"]
+    assert r1.json()["is_locked"] is False
+
+    db_row = (
+        db_session.query(KpiScore)
+        .filter(KpiScore.user_id == eng_id, KpiScore.month == m, KpiScore.year == y)
+        .first()
+    )
+    assert db_row is not None
+    assert db_row.is_locked is False
+    assert db_row.cached_payload_json is not None
+
+    # 2. Clear Redis so the next request proves DB cache hit from kpi_scores (< 500ms)
+    redis_client.delete(_kpi_cache_key(eng_id, y, m))
+    t0 = time.perf_counter()
+    r2 = client.get("/api/v1/hr/kpi/my-score?use_cache=true", headers=eng_hdr)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    assert r2.status_code == 200, r2.text
+    assert elapsed_ms < 500.0
+
+    # 3. Engineer cannot trigger POST /api/v1/hr/kpi/refresh (403)
+    forbid = client.post("/api/v1/hr/kpi/refresh", headers=eng_hdr)
+    assert forbid.status_code == 403
+
+    # 4. Admin can trigger POST /api/v1/hr/kpi/refresh (background task)
+    ref = client.post(f"/api/v1/hr/kpi/refresh?month={m}&year={y}", headers=admin_hdr)
+    assert ref.status_code == 200, ref.text
+    assert ref.json()["status"] == "processing"

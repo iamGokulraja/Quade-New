@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calendar, Clock, GripVertical, MessageSquare, Send } from 'lucide-react';
+import { Calendar, Clock, GripVertical, MessageSquare, RefreshCw, Send } from 'lucide-react';
 import { authAPI, teamChatAPI, WorkOrderRecord } from '../lib/api';
 
 const KANBAN_COLUMNS = [
@@ -235,10 +235,10 @@ export function ProjectBoardChatView({
     staleTime: 60_000,
   });
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['chat', 'messages', groupId, 50],
     queryFn: () => teamChatAPI.getMessages(groupId, 50),
-    refetchInterval: 3000,
+    refetchInterval: 60000,
   });
 
   const sendMutation = useMutation({
@@ -262,7 +262,18 @@ export function ProjectBoardChatView({
           <MessageSquare className="w-4 h-4 text-[#a98ae8]" />
           <span>Board Chat — {projectName}</span>
         </div>
-        <span className="text-[10px] font-mono text-slate-400">{groupId}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-mono text-slate-400">{groupId}</span>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            title="Refresh messages"
+            className="inline-flex items-center gap-1 rounded border border-[#25273a] bg-[#101116] px-2 py-1 text-[10px] text-slate-300 hover:border-[#a98ae8] hover:text-[#a98ae8] transition"
+          >
+            <RefreshCw className={`w-3 h-3 ${isFetching ? 'animate-spin text-[#a98ae8]' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3">

@@ -14,10 +14,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.audit import log_audit_event
 from app.core.database import get_db
+from app.core.redis_client import redis_client
 from app.dependencies.auth import _normalize_role, require_role
 from app.models.hr_social import OrgTeam
 from app.models.project import Project, ProjectMember
@@ -72,7 +74,7 @@ class SetTeamLeadPayload(BaseModel):
 
 
 def _user_projects_map(db: Session, user_ids: List[str]) -> Dict[str, List[Dict[str, Any]]]:
-    """Fetch active projects via both Project.manager_id (PM ownership) and ProjectMember JOINs."""
+    """Fetch active projects via a single SQL outerjoin across Project.manager_id and ProjectMember."""
     if not user_ids:
         return {}
 
@@ -89,29 +91,34 @@ def _user_projects_map(db: Session, user_ids: List[str]) -> Dict[str, List[Dict[
             "status": st_str,
         }
 
-    # 1. Projects managed directly by PMs (Project.manager_id == pm.id)
-    managed_rows = (
-        db.query(Project.manager_id, Project.id, Project.project_number, Project.name, Project.status)
-        .filter(Project.manager_id.in_(user_ids), Project.is_archived == False)  # noqa: E712
-        .all()
-    )
-    for mgr_id, pid, pnum, pname, pstatus in managed_rows:
-        if mgr_id:
-            _add(mgr_id, pid, pnum, pname, pstatus)
-
-    # 2. Projects assigned via ProjectMember JOIN
-    member_rows = (
-        db.query(ProjectMember.user_id, Project.id, Project.project_number, Project.name, Project.status)
-        .join(Project, Project.id == ProjectMember.project_id)
+    uid_set = set(user_ids)
+    rows = (
+        db.query(
+            Project.manager_id,
+            ProjectMember.user_id,
+            Project.id,
+            Project.project_number,
+            Project.name,
+            Project.status,
+        )
+        .outerjoin(
+            ProjectMember,
+            (ProjectMember.project_id == Project.id) & (ProjectMember.is_active == True),  # noqa: E712
+        )
         .filter(
-            ProjectMember.user_id.in_(user_ids),
-            ProjectMember.is_active == True,  # noqa: E712
             Project.is_archived == False,  # noqa: E712
+            or_(
+                Project.manager_id.in_(user_ids),
+                ProjectMember.user_id.in_(user_ids),
+            ),
         )
         .all()
     )
-    for uid, pid, pnum, pname, pstatus in member_rows:
-        _add(uid, pid, pnum, pname, pstatus)
+    for mgr_id, member_uid, pid, pnum, pname, pstatus in rows:
+        if mgr_id and mgr_id in uid_set:
+            _add(mgr_id, pid, pnum, pname, pstatus)
+        if member_uid and member_uid in uid_set:
+            _add(member_uid, pid, pnum, pname, pstatus)
 
     return {uid: list(proj_map.values()) for uid, proj_map in out.items()}
 
@@ -150,14 +157,14 @@ def get_reporting_hierarchy(
     current_user: User = Depends(require_role(["admin", "hr"])),
 ) -> Dict[str, Any]:
     """Return full visual org-chart tree using selectinload(User.manager, User.team) + active projects."""
-    q = (
-        db.query(User)
+    stmt = (
+        select(User)
         .options(selectinload(User.manager), selectinload(User.team))
-        .filter(User.is_active == True, User.role != UserRole.CLIENT)  # noqa: E712
+        .where(User.is_active == True, User.role != UserRole.CLIENT)  # noqa: E712
     )
     if current_user.organization_id:
-        q = q.filter(User.organization_id == current_user.organization_id)
-    users = q.order_by(User.name.asc()).all()
+        stmt = stmt.where(User.organization_id == current_user.organization_id)
+    users = list(db.scalars(stmt.order_by(User.name.asc())).all())
 
     teams_q = db.query(OrgTeam).filter(OrgTeam.is_active == 1)
     if current_user.organization_id:

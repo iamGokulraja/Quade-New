@@ -14,18 +14,19 @@ Endpoints:
 """
 
 import calendar
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.audit import log_audit_event
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.redis_client import redis_client
 from app.dependencies.auth import _normalize_role, require_role
 from app.models.hr_social import AttendanceLog, DailyWorklog, KpiScore, KpiSettings
@@ -49,8 +50,9 @@ def invalidate_user_kpi_cache(
     user_id: Optional[str] = None,
     month: Optional[int] = None,
     year: Optional[int] = None,
+    db: Optional[Session] = None,
 ) -> None:
-    """Invalidate cached KPI score(s) and mark user dirty for nightly batch recalculation."""
+    """Invalidate cached KPI score(s) in Redis and unlocked `kpi_scores` rows."""
     if user_id:
         _KPI_DIRTY_USER_IDS.add(user_id)
         if month is not None and year is not None:
@@ -59,6 +61,65 @@ def invalidate_user_kpi_cache(
             redis_client.delete_prefix(f"kpi_score:{user_id}:")
     else:
         redis_client.delete_prefix("kpi_score:")
+
+    if db is not None:
+        try:
+            q = db.query(KpiScore).filter(KpiScore.is_locked == False)  # noqa: E712
+            if user_id:
+                q = q.filter(KpiScore.user_id == user_id)
+            if month is not None and year is not None:
+                q = q.filter(KpiScore.month == month, KpiScore.year == year)
+            q.update({KpiScore.cached_payload_json: None}, synchronize_session=False)
+        except Exception:
+            pass
+
+
+def _save_kpi_to_db_cache(
+    db: Session,
+    user_id: str,
+    month: int,
+    year: int,
+    result: Dict[str, Any],
+) -> None:
+    """Persist computed KPI into `kpi_scores` (preserving `is_locked=True` if already frozen)."""
+    try:
+        now = datetime.now(timezone.utc)
+        existing = (
+            db.query(KpiScore)
+            .filter(KpiScore.user_id == user_id, KpiScore.month == month, KpiScore.year == year)
+            .first()
+        )
+        serialized = json.dumps(result)
+        if existing is not None:
+            if not existing.is_locked:
+                existing.attendance_score = float(result["attendance_score"])
+                existing.on_time_score = float(result["on_time_score"])
+                existing.task_score = float(result["task_score"])
+                existing.qc_score = float(result["qc_score"])
+                existing.ownership_score = float(result["ownership_score"])
+                existing.overall_score = float(result["overall_score"])
+            existing.cached_payload_json = serialized
+            existing.updated_at = now
+        else:
+            db.add(
+                KpiScore(
+                    user_id=user_id,
+                    month=month,
+                    year=year,
+                    attendance_score=float(result["attendance_score"]),
+                    on_time_score=float(result["on_time_score"]),
+                    task_score=float(result["task_score"]),
+                    qc_score=float(result["qc_score"]),
+                    ownership_score=float(result["ownership_score"]),
+                    overall_score=float(result["overall_score"]),
+                    is_locked=False,
+                    cached_payload_json=serialized,
+                    updated_at=now,
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def get_cached_or_calculate_kpi(
@@ -69,13 +130,38 @@ def get_cached_or_calculate_kpi(
     cfg: Optional[Dict[str, Any]] = None,
     use_cache: bool = True,
 ) -> Dict[str, Any]:
-    """Return cached KPI payload if available, otherwise compute and cache it."""
+    """Return cached KPI from Redis or `kpi_scores` (locked or fresh within 24h), else compute & save."""
     cache_key = _kpi_cache_key(user.id, year, month)
     if use_cache:
         cached = redis_client.get_json(cache_key)
         if isinstance(cached, dict):
             return dict(cached)
+
+        # Check `kpi_scores` DB cache (locked OR updated within 24 hours)
+        try:
+            db_row = (
+                db.query(KpiScore)
+                .filter(KpiScore.user_id == user.id, KpiScore.month == month, KpiScore.year == year)
+                .first()
+            )
+            if db_row is not None and db_row.cached_payload_json:
+                ref_dt = db_row.updated_at or db_row.created_at
+                if ref_dt is not None and ref_dt.tzinfo is None:
+                    ref_dt = ref_dt.replace(tzinfo=timezone.utc)
+                is_fresh = bool(
+                    ref_dt is not None
+                    and (datetime.now(timezone.utc) - ref_dt).total_seconds() < KPI_CACHE_TTL_SECONDS
+                )
+                if db_row.is_locked or is_fresh:
+                    parsed = json.loads(db_row.cached_payload_json)
+                    if isinstance(parsed, dict):
+                        redis_client.set_json(cache_key, parsed, expiry_seconds=KPI_CACHE_TTL_SECONDS)
+                        return dict(parsed)
+        except Exception:
+            pass
+
     result = calculate_employee_kpi(db, user, month, year, cfg=cfg)
+    _save_kpi_to_db_cache(db, user.id, month, year, result)
     redis_client.set_json(cache_key, result, expiry_seconds=KPI_CACHE_TTL_SECONDS)
     return dict(result)
 
@@ -253,6 +339,9 @@ def _ensure_kpi_and_attendance_columns(db: Session) -> None:
         "ALTER TABLE kpi_settings ADD COLUMN IF NOT EXISTS performance_at_risk_min DOUBLE PRECISION NOT NULL DEFAULT 40.0",
         "ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS check_in_location VARCHAR(255)",
         "ALTER TABLE attendance_logs ADD COLUMN IF NOT EXISTS check_out_location VARCHAR(255)",
+        "ALTER TABLE kpi_scores ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE kpi_scores ADD COLUMN IF NOT EXISTS cached_payload_json TEXT",
+        "ALTER TABLE kpi_scores ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
     ]
     for stmt in stmts:
         try:
@@ -510,7 +599,12 @@ def calculate_employee_kpi(
     # Check if this month is locked in `kpi_scores`
     locked_row = (
         db.query(KpiScore)
-        .filter(KpiScore.user_id == user.id, KpiScore.month == month, KpiScore.year == year)
+        .filter(
+            KpiScore.user_id == user.id,
+            KpiScore.month == month,
+            KpiScore.year == year,
+            KpiScore.is_locked == True,  # noqa: E712
+        )
         .first()
     )
     is_locked = locked_row is not None
@@ -627,6 +721,7 @@ def calculate_employee_kpi(
 def get_my_kpi_score(
     month: Optional[int] = Query(default=None, ge=1, le=12),
     year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    use_cache: bool = Query(default=True),
     refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -637,7 +732,7 @@ def get_my_kpi_score(
     role = _normalize_role(current_user.role)
     if role in {"admin", "hr", "client"} or not _eligible_for_kpi(current_user):
         raise HTTPException(status_code=403, detail="This role does not receive a personal KPI score.")
-    result = get_cached_or_calculate_kpi(db, current_user, m, y, use_cache=not refresh)
+    result = get_cached_or_calculate_kpi(db, current_user, m, y, use_cache=(use_cache and not refresh))
     result["can_lock"] = role in {"admin", "hr"}
     result["can_view_team"] = role in {"admin", "hr"}
     return result
@@ -647,6 +742,7 @@ def get_my_kpi_score(
 def get_team_kpi_scores(
     month: Optional[int] = Query(default=None, ge=1, le=12),
     year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    use_cache: bool = Query(default=True),
     employee_id: Optional[str] = Query(default=None),
     role_filter: Optional[str] = Query(default=None),
     team_id: Optional[str] = Query(default=None),
@@ -697,7 +793,7 @@ def get_team_kpi_scores(
     users = q.order_by(User.name.asc()).all()
 
     cfg = get_or_default_kpi_settings(db, current_user.organization_id)
-    items = [get_cached_or_calculate_kpi(db, u, m, y, cfg=cfg) for u in users]
+    items = [get_cached_or_calculate_kpi(db, u, m, y, cfg=cfg, use_cache=use_cache) for u in users]
     prev_m, prev_y = _month_before(m, y)
     user_ids = [u.id for u in users]
     previous_rows = db.query(KpiScore).filter(
@@ -784,24 +880,38 @@ def lock_monthly_kpi(
             .filter(KpiScore.user_id == u.id, KpiScore.month == payload.month, KpiScore.year == payload.year)
             .first()
         )
-        if existing:
+        if existing and existing.is_locked:
             already_locked += 1
             locked_items.append(calculate_employee_kpi(db, u, payload.month, payload.year))
             continue
 
         calc = calculate_employee_kpi(db, u, payload.month, payload.year)
-        row = KpiScore(
-            user_id=u.id,
-            month=payload.month,
-            year=payload.year,
-            attendance_score=calc["attendance_score"],
-            on_time_score=calc["on_time_score"],
-            task_score=calc["task_score"],
-            qc_score=calc["qc_score"],
-            ownership_score=calc["ownership_score"],
-            overall_score=calc["overall_score"],
-        )
-        db.add(row)
+        if existing is not None:
+            existing.attendance_score = calc["attendance_score"]
+            existing.on_time_score = calc["on_time_score"]
+            existing.task_score = calc["task_score"]
+            existing.qc_score = calc["qc_score"]
+            existing.ownership_score = calc["ownership_score"]
+            existing.overall_score = calc["overall_score"]
+            existing.is_locked = True
+            existing.cached_payload_json = json.dumps({**calc, "is_locked": True})
+            existing.updated_at = datetime.now(timezone.utc)
+        else:
+            row = KpiScore(
+                user_id=u.id,
+                month=payload.month,
+                year=payload.year,
+                attendance_score=calc["attendance_score"],
+                on_time_score=calc["on_time_score"],
+                task_score=calc["task_score"],
+                qc_score=calc["qc_score"],
+                ownership_score=calc["ownership_score"],
+                overall_score=calc["overall_score"],
+                is_locked=True,
+                cached_payload_json=json.dumps({**calc, "is_locked": True}),
+                updated_at=datetime.now(timezone.utc),
+            )
+            db.add(row)
         newly_locked += 1
 
     db.commit()
@@ -921,7 +1031,8 @@ def update_kpi_settings(
     )
     db.commit()
     db.refresh(row)
-    invalidate_user_kpi_cache()
+    invalidate_user_kpi_cache(db=db)
+    db.commit()
     return _serialize_kpi_settings(row, org_id)
 
 
@@ -951,8 +1062,66 @@ def reset_kpi_settings(
         detail=DEFAULT_KPI_SETTINGS,
     )
     db.commit()
-    invalidate_user_kpi_cache()
+    invalidate_user_kpi_cache(db=db)
+    db.commit()
     return _serialize_kpi_settings(None, org_id)
+
+
+def _run_kpi_refresh_background(
+    month: int,
+    year: int,
+    organization_id: Optional[str] = None,
+) -> None:
+    """Background task that invalidates unlocked caches and recalculates KPIs into `kpi_scores`."""
+    bg_db = SessionLocal()
+    try:
+        invalidate_user_kpi_cache(month=month, year=year, db=bg_db)
+        bg_db.commit()
+        q = (
+            bg_db.query(User)
+            .options(selectinload(User.manager), selectinload(User.team))
+            .filter(User.is_active == True, User.role.in_(KPI_SCORE_ROLES))  # noqa: E712
+        )
+        if organization_id:
+            q = q.filter(User.organization_id == organization_id)
+        users = q.all()
+        cfg_by_org: Dict[Optional[str], Dict[str, Any]] = {}
+        for u in users:
+            if u.organization_id not in cfg_by_org:
+                cfg_by_org[u.organization_id] = get_or_default_kpi_settings(bg_db, u.organization_id)
+            try:
+                get_cached_or_calculate_kpi(
+                    bg_db,
+                    u,
+                    month,
+                    year,
+                    cfg=cfg_by_org[u.organization_id],
+                    use_cache=False,
+                )
+            except Exception:
+                continue
+    finally:
+        bg_db.close()
+
+
+@router.post("/refresh")
+def refresh_all_kpis(
+    background_tasks: BackgroundTasks,
+    month: Optional[int] = Query(default=None, ge=1, le=12),
+    year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    current_user: User = Depends(require_role(["admin", "hr"])),
+) -> Dict[str, Any]:
+    """Force KPI recalculation for all eligible users as a background task (Admin / HR only)."""
+    today = datetime.now(IST).date()
+    m = month or today.month
+    y = year or today.year
+    background_tasks.add_task(_run_kpi_refresh_background, m, y, current_user.organization_id)
+    return {
+        "status": "processing",
+        "month": m,
+        "year": y,
+        "message": "KPI recalculation started in the background.",
+    }
 
 
 @router.post("/recalculate-batch")

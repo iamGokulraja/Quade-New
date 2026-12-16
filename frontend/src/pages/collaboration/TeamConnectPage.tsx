@@ -15,6 +15,7 @@ import {
   Phone,
   PhoneOff,
   Pin,
+  RefreshCw,
   Search,
   Send,
   Smile,
@@ -221,10 +222,10 @@ export default function TeamConnectPage() {
     staleTime: 60_000,
   });
 
-  const { data: threadsData, isLoading: loadingThreads } = useQuery({
+  const { data: threadsData, isLoading: loadingThreads, isFetching: fetchingThreads } = useQuery({
     queryKey: ['chat', 'threads'],
     queryFn: () => teamChatAPI.listThreads(),
-    refetchInterval: 4000,
+    refetchInterval: 60000,
   });
 
   const { data: usersData } = useQuery({
@@ -272,14 +273,14 @@ export default function TeamConnectPage() {
     queryKey: ['chat', 'messages', convId],
     queryFn: () => teamChatAPI.getMessages(convId!),
     enabled: Boolean(convId),
-    refetchInterval: 3500,
+    refetchInterval: 60000,
   });
 
   const { data: incomingData } = useQuery({
     queryKey: ['chat', 'calls', 'incoming'],
     queryFn: () => chatCallsAPI.getIncoming(),
     enabled: Boolean(me?.id) && !callOpen,
-    refetchInterval: 4000,
+    refetchInterval: 15000,
   });
 
   useEffect(() => {
@@ -548,6 +549,20 @@ export default function TeamConnectPage() {
                 <MessageCircle className="w-5 h-5 text-[#a98ae8]" />
                 <span>Team Connect</span>
               </h1>
+              <button
+                type="button"
+                onClick={() => {
+                  void queryClient.invalidateQueries({ queryKey: ['chat', 'threads'] });
+                  if (convId) {
+                    void queryClient.invalidateQueries({ queryKey: ['chat', 'messages', convId] });
+                  }
+                }}
+                title="Refresh chats"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#25273a] bg-[#101116] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:border-[#a98ae8] hover:text-[#a98ae8] transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fetchingThreads ? 'animate-spin text-[#a98ae8]' : ''}`} />
+                <span>Refresh</span>
+              </button>
             </div>
 
             {/* Search Input */}

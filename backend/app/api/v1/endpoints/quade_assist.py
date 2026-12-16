@@ -679,9 +679,45 @@ async def chat_with_assistant(
 
     ctx = _build_live_context(db, current_user)
     role = ctx["role"]
-    lang_label = "Tamil" if lang == "ta" else "clear, concise English"
+
+    # Phase 20: Search Intent Detection & Tanglish Support
+    from app.services.ai_gateway_service import (
+        build_tanglish_or_search_fallback,
+        detect_search_intent,
+        detect_tanglish,
+        execute_ai_search,
+    )
+
+    is_tanglish = detect_tanglish(question)
+    search_intent = detect_search_intent(question)
+    search_results: List[Dict[str, Any]] = []
+    if search_intent:
+        search_results = execute_ai_search(
+            db,
+            user=current_user,
+            query=search_intent["query"],
+            entity_hint=search_intent.get("entity_hint"),
+        )
+
+    if is_tanglish:
+        lang_label = "natural, friendly Tanglish (Tamil written in English script) while keeping technical terms, codes, and statuses accurate"
+    elif lang == "ta":
+        lang_label = "Tamil"
+    else:
+        lang_label = "clear, concise English"
+
     doc_block = "\n".join(
         f"[Document: {d.filename}]\n{d.extracted_text[:8000]}" for d in attached_docs
+    )
+    search_block = (
+        "\n".join(
+            f"- [{r['type'].upper()}] {r['title']}"
+            + (f" (Status: {r['status']})" if r.get("status") else "")
+            + f" -> {r['link']}"
+            for r in search_results
+        )
+        if search_results
+        else ""
     )
     system_prompt = (
         f"You are QUADE AI, an intelligent, conversational workplace copilot inside QUADE CONNECT. "
@@ -692,9 +728,12 @@ async def chat_with_assistant(
         f"- Answer the user's SPECIFIC question directly rather than dumping a generic dashboard summary.\n"
         f"- Vary your wording, opening, and structure across turns; never repeat identical sentences or re-list facts already covered in the conversation unless asked.\n"
         f"- Use conversation history to maintain context and follow-up continuity.\n"
+        f"- Understand and reply in Tanglish (Tamil written in English script, e.g., 'epdi iruka', 'work order status enna') whenever the user writes in Tanglish.\n"
+        f"- When matched workspace search results are provided below, summarize them clearly and tell the user they can click the links below.\n"
         f"- Ground all workspace facts strictly in the authorized live context and attached documents below. Never fabricate project numbers, deadlines, or staff records.\n"
         f"- Strictly enforce role boundaries (clients may only see their own projects).\n\n"
         f"Live context: {ctx}\n\n"
+        + (f"Matched workspace search results:\n{search_block}\n\n" if search_block else "")
         + (f"Attached documents:\n{doc_block}" if doc_block else "")
     )
 
@@ -705,7 +744,13 @@ async def chat_with_assistant(
         regenerate=bool(payload.regenerate_message_id),
     )
     if not answer:
-        answer = _grounded_fallback_answer(question, lang, ctx, attached_docs)
+        smart_fallback = build_tanglish_or_search_fallback(
+            question=question,
+            is_tanglish=is_tanglish,
+            search_results=search_results,
+            search_query=search_intent["query"] if search_intent else None,
+        )
+        answer = smart_fallback or _grounded_fallback_answer(question, lang, ctx, attached_docs)
 
     if payload.regenerate_message_id:
         existing_msg = (
@@ -746,6 +791,8 @@ async def chat_with_assistant(
     return {
         "conversation_id": conv.id,
         "language": conv.language,
+        "detected_language": "tanglish" if is_tanglish else conv.language,
+        "search_results": search_results,
         "message": {
             "id": assistant_msg.id,
             "conversation_id": conv.id,

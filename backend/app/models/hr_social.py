@@ -6,7 +6,7 @@ All primary keys are String(36) UUIDs linked to `users.id` on Neon PostgreSQL / 
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 
 from app.core.database import Base
 
@@ -125,6 +125,9 @@ class KpiScore(Base):
     qc_score = Column(Float, nullable=False, default=0.0)
     ownership_score = Column(Float, nullable=False, default=0.0)
     overall_score = Column(Float, nullable=False, default=0.0)
+    is_locked = Column(Boolean, nullable=False, default=True, server_default="1")
+    cached_payload_json = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=True)
     created_at = Column(DateTime, default=_now, nullable=False)
 
 

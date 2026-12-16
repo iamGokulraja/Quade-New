@@ -246,8 +246,8 @@ export default function DashboardLayout({ title, children }: DashboardLayoutProp
   const { data: unifiedNotifs } = useQuery({
     queryKey: ['notifications', 'unified'],
     queryFn: () => unifiedNotificationsAPI.get(true, 100),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
+    staleTime: 60_000,
+    refetchInterval: 120_000,
   });
 
   const unreadCountData = unifiedNotifs

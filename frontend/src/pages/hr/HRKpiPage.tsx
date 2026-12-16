@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Lock, ShieldCheck, SlidersHorizontal, Users, Search, TrendingUp, TrendingDown, Minus } from 'lucide-react';
+import { Award, Lock, RefreshCw, ShieldCheck, SlidersHorizontal, Users, Search, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import {
   PolarAngleAxis,
   PolarGrid,
@@ -78,6 +78,16 @@ export default function HRKpiPage() {
         `Locked ${res.total_locked} KPI record(s) for ${MONTH_NAMES[month - 1]} ${year} (${res.newly_locked} newly frozen).`
       );
       void queryClient.invalidateQueries({ queryKey: ['hr', 'kpi'] });
+    },
+  });
+
+  const refreshMutation = useMutation({
+    mutationFn: () => hrKpiAPI.refresh(month, year),
+    onSuccess: (res) => {
+      setLockNotice(res.message || `Refreshing ${MONTH_NAMES[month - 1]} ${year} KPIs in background...`);
+      setTimeout(() => {
+        void queryClient.invalidateQueries({ queryKey: ['hr', 'kpi'] });
+      }, 1500);
     },
   });
 
@@ -204,21 +214,32 @@ export default function HRKpiPage() {
           </div>
 
           {canLock && activeTab !== 'settings' && (
-            <button
-              type="button"
-              disabled={lockMutation.isPending}
-              onClick={() => lockMutation.mutate(selectedTeamMember?.user_id)}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 shadow-sm shadow-blue-600/25 transition"
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>
-                {lockMutation.isPending
-                  ? 'Locking...'
-                  : selectedTeamMember
-                  ? `Lock ${selectedTeamMember.user_name}'s KPI`
-                  : `Lock ${MONTH_NAMES[month - 1]} KPI`}
-              </span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={refreshMutation.isPending}
+                onClick={() => refreshMutation.mutate()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#101116] hover:bg-[#1a1b26] border border-[#25273a] text-[#a98ae8] text-xs font-semibold disabled:opacity-50 transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${refreshMutation.isPending ? 'animate-spin' : ''}`} />
+                <span>{refreshMutation.isPending ? 'Refreshing...' : 'Refresh KPI'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={lockMutation.isPending}
+                onClick={() => lockMutation.mutate(selectedTeamMember?.user_id)}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold disabled:opacity-50 shadow-sm shadow-blue-600/25 transition"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {lockMutation.isPending
+                    ? 'Locking...'
+                    : selectedTeamMember
+                    ? `Lock ${selectedTeamMember.user_name}'s KPI`
+                    : `Lock ${MONTH_NAMES[month - 1]} KPI`}
+                </span>
+              </button>
+            </div>
           )}
         </div>
 
