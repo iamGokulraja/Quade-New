@@ -81,5 +81,25 @@ class RedisManager:
         if key in _MEMORY_CACHE:
             del _MEMORY_CACHE[key]
 
+    # Generic JSON cache helpers (Redis with automatic in-memory TTL fallback)
+    def set_json(self, key: str, data: Any, expiry_seconds: int = 300) -> bool:
+        return self.set_otp(key, data, expiry_seconds=expiry_seconds)
+
+    def get_json(self, key: str) -> Optional[Any]:
+        return self.get_otp(key)
+
+    def delete(self, key: str) -> None:
+        self.delete_otp(key)
+
+    def delete_prefix(self, prefix: str) -> None:
+        if self._is_redis_available and self._client:
+            try:
+                for k in self._client.scan_iter(f"{prefix}*"):
+                    self._client.delete(k)
+            except Exception:
+                pass
+        for k in [k for k in list(_MEMORY_CACHE.keys()) if k.startswith(prefix)]:
+            _MEMORY_CACHE.pop(k, None)
+
 redis_client = RedisManager()
 

@@ -236,8 +236,8 @@ export function ProjectBoardChatView({
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['chat', 'messages', groupId],
-    queryFn: () => teamChatAPI.getMessages(groupId),
+    queryKey: ['chat', 'messages', groupId, 50],
+    queryFn: () => teamChatAPI.getMessages(groupId, 50),
     refetchInterval: 3000,
   });
 

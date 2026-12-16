@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.audit import log_audit_event
 from app.core.database import get_db
+from app.core.redis_client import redis_client
 from app.dependencies.auth import _normalize_role, require_role
 from app.models.hr_social import AttendanceLog, DailyWorklog, KpiScore, KpiSettings
 from app.models.operations import InternalQCResult, TimeLog, WorkOrder, WorkOrderBreakdown
@@ -36,6 +37,99 @@ router = APIRouter(prefix="/hr/kpi", tags=["HR 5-Component KPI Engine"])
 
 IST = timezone(timedelta(hours=5, minutes=30))
 LATE_CUTOFF_MINUTES_IST = 8 * 60 + 30  # 08:30 AM IST
+KPI_CACHE_TTL_SECONDS = 86400  # 24h; refreshed by nightly EOD batch job
+_KPI_DIRTY_USER_IDS: set[str] = set()
+
+
+def _kpi_cache_key(user_id: str, year: int, month: int) -> str:
+    return f"kpi_score:{user_id}:{year}:{month}"
+
+
+def invalidate_user_kpi_cache(
+    user_id: Optional[str] = None,
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+) -> None:
+    """Invalidate cached KPI score(s) and mark user dirty for nightly batch recalculation."""
+    if user_id:
+        _KPI_DIRTY_USER_IDS.add(user_id)
+        if month is not None and year is not None:
+            redis_client.delete(_kpi_cache_key(user_id, year, month))
+        else:
+            redis_client.delete_prefix(f"kpi_score:{user_id}:")
+    else:
+        redis_client.delete_prefix("kpi_score:")
+
+
+def get_cached_or_calculate_kpi(
+    db: Session,
+    user: User,
+    month: int,
+    year: int,
+    cfg: Optional[Dict[str, Any]] = None,
+    use_cache: bool = True,
+) -> Dict[str, Any]:
+    """Return cached KPI payload if available, otherwise compute and cache it."""
+    cache_key = _kpi_cache_key(user.id, year, month)
+    if use_cache:
+        cached = redis_client.get_json(cache_key)
+        if isinstance(cached, dict):
+            return dict(cached)
+    result = calculate_employee_kpi(db, user, month, year, cfg=cfg)
+    redis_client.set_json(cache_key, result, expiry_seconds=KPI_CACHE_TTL_SECONDS)
+    return dict(result)
+
+
+def run_nightly_kpi_recalculation(
+    db: Session,
+    month: Optional[int] = None,
+    year: Optional[int] = None,
+    only_dirty: bool = False,
+) -> Dict[str, Any]:
+    """Nightly EOD batch job: recalculate KPI scores and warm the cache without blocking QC rejections."""
+    today = datetime.now(IST).date()
+    m = month or today.month
+    y = year or today.year
+
+    q = (
+        db.query(User)
+        .options(selectinload(User.manager), selectinload(User.team))
+        .filter(User.is_active == True, User.role.in_(KPI_SCORE_ROLES))  # noqa: E712
+    )
+    if only_dirty:
+        dirty_ids = list(_KPI_DIRTY_USER_IDS)
+        if not dirty_ids:
+            return {
+                "month": m,
+                "year": y,
+                "recalculated_count": 0,
+                "ran_at": datetime.now(timezone.utc).isoformat(),
+            }
+        q = q.filter(User.id.in_(dirty_ids))
+
+    users = q.all()
+    cfg_by_org: Dict[Optional[str], Dict[str, Any]] = {}
+    recalculated = 0
+    for u in users:
+        if u.organization_id not in cfg_by_org:
+            cfg_by_org[u.organization_id] = get_or_default_kpi_settings(db, u.organization_id)
+        try:
+            res = calculate_employee_kpi(db, u, m, y, cfg=cfg_by_org[u.organization_id])
+            redis_client.set_json(_kpi_cache_key(u.id, y, m), res, expiry_seconds=KPI_CACHE_TTL_SECONDS)
+            _KPI_DIRTY_USER_IDS.discard(u.id)
+            recalculated += 1
+        except Exception:
+            continue
+
+    if not only_dirty:
+        _KPI_DIRTY_USER_IDS.clear()
+
+    return {
+        "month": m,
+        "year": y,
+        "recalculated_count": recalculated,
+        "ran_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 DEFAULT_KPI_SETTINGS: Dict[str, Any] = {
     "attendance_weight": 15.0,
@@ -533,6 +627,7 @@ def calculate_employee_kpi(
 def get_my_kpi_score(
     month: Optional[int] = Query(default=None, ge=1, le=12),
     year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -542,7 +637,7 @@ def get_my_kpi_score(
     role = _normalize_role(current_user.role)
     if role in {"admin", "hr", "client"} or not _eligible_for_kpi(current_user):
         raise HTTPException(status_code=403, detail="This role does not receive a personal KPI score.")
-    result = calculate_employee_kpi(db, current_user, m, y)
+    result = get_cached_or_calculate_kpi(db, current_user, m, y, use_cache=not refresh)
     result["can_lock"] = role in {"admin", "hr"}
     result["can_view_team"] = role in {"admin", "hr"}
     return result
@@ -602,7 +697,7 @@ def get_team_kpi_scores(
     users = q.order_by(User.name.asc()).all()
 
     cfg = get_or_default_kpi_settings(db, current_user.organization_id)
-    items = [calculate_employee_kpi(db, u, m, y, cfg=cfg) for u in users]
+    items = [get_cached_or_calculate_kpi(db, u, m, y, cfg=cfg) for u in users]
     prev_m, prev_y = _month_before(m, y)
     user_ids = [u.id for u in users]
     previous_rows = db.query(KpiScore).filter(
@@ -711,8 +806,11 @@ def lock_monthly_kpi(
 
     db.commit()
 
+    for u in targets:
+        invalidate_user_kpi_cache(u.id, payload.month, payload.year)
+
     if newly_locked > 0:
-        locked_items = [calculate_employee_kpi(db, u, payload.month, payload.year) for u in targets]
+        locked_items = [get_cached_or_calculate_kpi(db, u, payload.month, payload.year, use_cache=False) for u in targets]
 
     return {
         "month": payload.month,
@@ -823,6 +921,7 @@ def update_kpi_settings(
     )
     db.commit()
     db.refresh(row)
+    invalidate_user_kpi_cache()
     return _serialize_kpi_settings(row, org_id)
 
 
@@ -852,4 +951,17 @@ def reset_kpi_settings(
         detail=DEFAULT_KPI_SETTINGS,
     )
     db.commit()
+    invalidate_user_kpi_cache()
     return _serialize_kpi_settings(None, org_id)
+
+
+@router.post("/recalculate-batch")
+def trigger_nightly_kpi_batch(
+    month: Optional[int] = Query(default=None, ge=1, le=12),
+    year: Optional[int] = Query(default=None, ge=2020, le=2100),
+    only_dirty: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["admin", "hr"])),
+) -> Dict[str, Any]:
+    """Run the nightly KPI recalculation batch job on demand (Admin / HR only)."""
+    return run_nightly_kpi_recalculation(db, month=month, year=year, only_dirty=only_dirty)

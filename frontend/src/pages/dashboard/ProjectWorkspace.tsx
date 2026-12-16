@@ -299,15 +299,13 @@ export default function ProjectWorkspace() {
         notificationAPI.unreadCount().catch(() => ({ unread: 0 })),
       ]);
 
-      let wos: WorkOrderRecord[] = [];
       let members: TeamMemberRecord[] = [];
       let timer: ActiveTimerSession | null = null;
       let engs: AssignableUser[] = [];
       let qcs: AssignableUser[] = [];
 
       if (!isClient) {
-        const [woRes, teamRes, timerRes, availRes] = await Promise.all([
-          workOrderAPI.list(projectId).catch(() => []),
+        const [teamRes, timerRes, availRes] = await Promise.all([
           reviewWorkflowAPI.getTeam(projectId).catch(() => ({ members: [] })),
           engineerWorkOrderAPI.getActiveTimer().catch(() => ({ active: null })),
           reviewWorkflowAPI
@@ -325,7 +323,6 @@ export default function ProjectWorkspace() {
                 }));
             }),
         ]);
-        wos = woRes;
         members = teamRes.members || [];
         timer = timerRes.active;
         engs = availRes.filter((u) => String(u.role || '').toLowerCase() === 'engineer');
@@ -339,13 +336,38 @@ export default function ProjectWorkspace() {
         stickyNotes: stickyRes.notes || [],
         notifications: notifList,
         unreadCount: unreadRes.unread || 0,
-        workOrders: wos,
         teamMembers: members,
         activeTimer: timer,
         engineers: engs,
         qcReviewers: qcs,
       };
     },
+  });
+
+  // Phase 19 (Fix 6): Lazy-load Work Orders ONLY when the Work Orders tab is opened.
+  // - Table view fetches paginated full breakdowns (?summary=false&limit=20&skip=0).
+  // - Kanban & Gantt views fetch the lightweight summary endpoint (?summary=true).
+  const isSummaryWoView = woViewMode === 'kanban' || woViewMode === 'gantt';
+  const isWorkOrdersTabActive = activeTab === 'work-orders';
+
+  const { data: fullWorkOrders = [] } = useQuery({
+    queryKey: ['projectWorkOrders', projectId, 'full'],
+    enabled: Boolean(projectId) && !isClient && isWorkOrdersTabActive && !isSummaryWoView,
+    staleTime: 15000,
+    queryFn: () =>
+      projectId
+        ? workOrderAPI.list(projectId, { summary: false, limit: 20, skip: 0 }).catch(() => [])
+        : Promise.resolve([]),
+  });
+
+  const { data: summaryWorkOrders = [] } = useQuery({
+    queryKey: ['projectWorkOrders', projectId, 'summary'],
+    enabled: Boolean(projectId) && !isClient && isWorkOrdersTabActive && isSummaryWoView,
+    staleTime: 15000,
+    queryFn: () =>
+      projectId
+        ? workOrderAPI.list(projectId, { summary: true, limit: 100, skip: 0 }).catch(() => [])
+        : Promise.resolve([]),
   });
 
   const currentUserId = workspaceData?.currentUserId || '';
@@ -357,14 +379,17 @@ export default function ProjectWorkspace() {
   const stickyNotes: StickyNoteItem[] = workspaceData?.stickyNotes || [];
   const notifications: NotificationItem[] = workspaceData?.notifications || [];
   const unreadCount: number = workspaceData?.unreadCount || 0;
-  const workOrders: WorkOrderRecord[] = workspaceData?.workOrders || [];
+  const workOrders: WorkOrderRecord[] = isSummaryWoView ? summaryWorkOrders : fullWorkOrders;
   const teamMembers: TeamMemberRecord[] = workspaceData?.teamMembers || [];
   const engineers: AssignableUser[] = workspaceData?.engineers || [];
   const qcReviewers: AssignableUser[] = workspaceData?.qcReviewers || [];
   const errorMsg = queryError ? (queryError as Error).message : null;
 
   const loadWorkspace = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['projectWorkspace', projectId] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['projectWorkspace', projectId] }),
+      queryClient.invalidateQueries({ queryKey: ['projectWorkOrders', projectId] }),
+    ]);
     await refetchWorkspace();
   }, [queryClient, projectId, refetchWorkspace]);
 

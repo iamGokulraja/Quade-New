@@ -194,6 +194,19 @@ async def qc_approve_work_order(
     )
     db.commit()
     db.refresh(wo)
+
+    # Phase 19 (Fix 5): Invalidate KPI & analytics caches on rejection (recalculated nightly)
+    try:
+        from app.api.v1.endpoints.hr_kpi import invalidate_user_kpi_cache
+        from app.api.v1.endpoints.project_analytics import invalidate_project_analytics_cache
+
+        if eng_id:
+            invalidate_user_kpi_cache(eng_id)
+        invalidate_project_analytics_cache(db, wo.project_id)
+        db.commit()
+    except Exception:
+        pass
+
     all_breakdowns = (
         db.query(WorkOrderBreakdown)
         .filter(WorkOrderBreakdown.work_order_id == wo.id)
@@ -332,6 +345,19 @@ async def qc_reject_work_order(
     )
     db.commit()
     db.refresh(wo)
+
+    # Phase 19 (Fix 5): Invalidate KPI & analytics caches on rejection (recalculated nightly)
+    try:
+        from app.api.v1.endpoints.hr_kpi import invalidate_user_kpi_cache
+        from app.api.v1.endpoints.project_analytics import invalidate_project_analytics_cache
+
+        if eng_id:
+            invalidate_user_kpi_cache(eng_id)
+        invalidate_project_analytics_cache(db, wo.project_id)
+        db.commit()
+    except Exception:
+        pass
+
     all_breakdowns = (
         db.query(WorkOrderBreakdown)
         .filter(WorkOrderBreakdown.work_order_id == wo.id)

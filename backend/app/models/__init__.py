@@ -32,6 +32,7 @@ from app.models.operations import (
     QCReviewResponse,
     ProjectFolder,
     InternalQCResult,
+    ProjectAnalyticsCache,
 )
 from app.models.task import Task
 from app.models.employee import (

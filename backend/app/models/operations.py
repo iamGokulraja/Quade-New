@@ -7,10 +7,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import relationship
 from app.core.database import Base
@@ -94,6 +96,19 @@ class WorkOrder(Base):
     created_at = Column(DateTime, default=_now, nullable=False)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
 
+    breakdowns = relationship(
+        "WorkOrderBreakdown",
+        order_by="WorkOrderBreakdown.sequence_order.asc()",
+        lazy="select",
+        passive_deletes=True,
+    )
+    documents = relationship(
+        "WorkOrderDocument",
+        order_by="WorkOrderDocument.created_at.desc()",
+        lazy="select",
+        passive_deletes=True,
+    )
+
 
 class Drawing(Base):
     """Shop drawing tracked under a project and optional work order (Master Spec Section 11: drawings)."""
@@ -154,6 +169,16 @@ class TimeLog(Base):
     """Logged hours with point-in-time rate snapshot and active timer tracking (time_logs)."""
 
     __tablename__ = "time_logs"
+    __table_args__ = (
+        Index("ix_time_logs_user_id_end_time", "user_id", "end_time"),
+        Index(
+            "uq_time_logs_active_user",
+            "user_id",
+            unique=True,
+            sqlite_where=text("is_running = 1 AND end_time IS NULL"),
+            postgresql_where=text("is_running = true AND end_time IS NULL"),
+        ),
+    )
 
     id = Column(String(36), primary_key=True, default=_uuid)
     project_id = Column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -356,3 +381,18 @@ class InternalQCResult(Base):
     evidence = Column(String(255), nullable=True)
     checked_by = Column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_at = Column(DateTime, default=_now, onupdate=_now, nullable=False)
+
+
+class ProjectAnalyticsCache(Base):
+    """Phase 19: Cached aggregated project analytics payload with 5-minute TTL."""
+
+    __tablename__ = "project_analytics_cache"
+
+    project_id = Column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    payload_json = Column(Text, nullable=False)
+    computed_at = Column(DateTime, default=_now, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)

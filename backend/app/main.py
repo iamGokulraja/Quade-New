@@ -1,5 +1,7 @@
+import asyncio
+from contextlib import asynccontextmanager
 import os
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -174,10 +176,56 @@ if settings.SENTRY_DSN:
         traces_sample_rate=0.2,
     )
 
+async def _nightly_kpi_scheduler_loop() -> None:
+    """Phase 19 (Fix 5): Background end-of-day (23:55 IST) KPI recalculation scheduler."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    while True:
+        try:
+            now_ist = datetime.now(ist)
+            next_run = now_ist.replace(hour=23, minute=55, second=0, microsecond=0)
+            if next_run <= now_ist:
+                next_run += timedelta(days=1)
+            sleep_seconds = max(60.0, (next_run - now_ist).total_seconds())
+            await asyncio.sleep(sleep_seconds)
+
+            from app.api.v1.endpoints.hr_kpi import run_nightly_kpi_recalculation
+
+            db = SessionLocal()
+            try:
+                run_nightly_kpi_recalculation(db)
+            finally:
+                db.close()
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(300)
+
+
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    is_test_or_serverless = (
+        os.getenv("TESTING", "").lower() in ("1", "true", "yes")
+        or bool(os.getenv("VERCEL"))
+    )
+    scheduler_task = None
+    if not is_test_or_serverless:
+        scheduler_task = asyncio.create_task(_nightly_kpi_scheduler_loop())
+    try:
+        yield
+    finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            try:
+                await scheduler_task
+            except asyncio.CancelledError:
+                pass
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version="1.0.0",
-    description="QUADE CONNECT — Enterprise Local-First Work Management Platform API"
+    description="QUADE CONNECT — Enterprise Local-First Work Management Platform API",
+    lifespan=_app_lifespan,
 )
 
 app.state.limiter = limiter

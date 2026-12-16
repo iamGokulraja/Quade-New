@@ -16,15 +16,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.api.v1.endpoints.chat import manager as ws_manager
 from app.core.config import settings
-from app.core.database import get_db
+from app.core.database import SessionLocal, get_db
 from app.core.permissions import record_audit
+from app.core.redis_client import redis_client
 from app.dependencies.auth import _normalize_role
 from app.models.employee import AIDrawingInspection, AIGatewayLog
 from app.models.operations import ProjectDocument, WorkOrder, WorkOrderDocument
@@ -53,6 +54,67 @@ ALLOWED_QC_AUTOMATION_ROLES = {
 _PIPELINE = ReviewPipeline()
 # In-memory cache for fast PDF/CSV/JSON report export (backed by S3 & AIDrawingInspection)
 _REPORT_CACHE: Dict[str, Dict[str, Any]] = {}
+# Phase 19: Background AI Drawing Pre-Check job registry (mirrored to Redis)
+_PRECHECK_JOBS: Dict[str, Dict[str, Any]] = {}
+_PRECHECK_JOB_TTL_SECONDS = 3600
+
+
+def _set_precheck_job(job_id: str, data: Dict[str, Any]) -> None:
+    _PRECHECK_JOBS[job_id] = data
+    redis_client.set_json(f"precheck_job:{job_id}", data, expiry_seconds=_PRECHECK_JOB_TTL_SECONDS)
+
+
+def _get_precheck_job(job_id: str) -> Optional[Dict[str, Any]]:
+    rec = _PRECHECK_JOBS.get(job_id)
+    if rec is not None:
+        return rec
+    cached = redis_client.get_json(f"precheck_job:{job_id}")
+    if isinstance(cached, dict):
+        _PRECHECK_JOBS[job_id] = cached
+        return cached
+    return None
+
+
+def _find_cached_inspection(
+    db: Session,
+    work_order_id: str,
+    drawing_doc_id: Optional[str] = None,
+) -> Optional[AIDrawingInspection]:
+    """Return an existing AIDrawingInspection for the same work order + drawing so we never recompute twice."""
+    q = db.query(AIDrawingInspection).filter(
+        AIDrawingInspection.work_order_id == work_order_id,
+        AIDrawingInspection.model_id == "QUADE-QC-Automation-R1-R6-B1",
+    )
+    if drawing_doc_id:
+        match = q.filter(AIDrawingInspection.drawing_document_id == drawing_doc_id).order_by(
+            AIDrawingInspection.created_at.desc()
+        ).first()
+        if match:
+            return match
+        return None
+    return q.order_by(AIDrawingInspection.created_at.desc()).first()
+
+
+def _serialize_cached_inspection(insp: AIDrawingInspection, wo: WorkOrder) -> Dict[str, Any]:
+    parsed: Dict[str, Any] = {}
+    try:
+        parsed = json.loads(insp.qc_101_precheck_json or "{}")
+    except Exception:
+        parsed = {}
+    report_id = parsed.get("report_id") or insp.id
+    return {
+        "report_id": report_id,
+        "inspection_id": insp.id,
+        "work_order_id": wo.id,
+        "work_order_code": wo.code or wo.wo_number,
+        "project_id": wo.project_id,
+        "file_name": parsed.get("file") or insp.sheet_title_detected or "drawing.pdf",
+        "overall_status": parsed.get("overall_status", "REVIEW"),
+        "readiness_score": int(insp.readiness_score or 0),
+        "created_at": insp.created_at.isoformat() if insp.created_at else None,
+        "report": parsed,
+        "cached": True,
+    }
 
 
 def _require_qc_automation_access(user: User) -> None:
@@ -282,19 +344,10 @@ async def analyze_uploaded_drawing_pdf(
     )
 
 
-@router.post("/work-orders/{work_order_id}/run")
-async def run_qc_automation_for_work_order(
-    work_order_id: str,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Fetch the latest shop drawing PDF for a Work Order from S3/vault and run automated QC (R1-R6 + B1)."""
-    _require_qc_automation_access(current_user)
-    wo = db.get(WorkOrder, work_order_id)
-    if not wo:
-        raise HTTPException(status_code=404, detail="Work order not found.")
-
-    # Locate candidate PDF drawings from WorkOrderDocument and ProjectDocument (prefer matching sheet_id & .pdf)
+def _resolve_work_order_drawing_candidates(
+    db: Session,
+    wo: WorkOrder,
+) -> List[tuple[str, str, Optional[str], List[str]]]:
     wo_docs = (
         db.query(WorkOrderDocument)
         .filter(WorkOrderDocument.work_order_id == wo.id)
@@ -354,7 +407,14 @@ async def run_qc_automation_for_work_order(
                 os.path.join(backend_root, "cloud_storage", sk) if sk else "",
             ],
         ))
+    return candidates
 
+
+def _resolve_work_order_drawing_pdf(
+    db: Session,
+    wo: WorkOrder,
+) -> tuple[bytes, str, str, Optional[str]]:
+    candidates = _resolve_work_order_drawing_candidates(db, wo)
     if not candidates:
         raise HTTPException(
             status_code=400,
@@ -374,8 +434,8 @@ async def run_qc_automation_for_work_order(
             doc_id = cand_id
             break
 
-    # Final fallback: search cloud_storage recursively for the exact filename if moved
     if not pdf_bytes:
+        backend_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
         cloud_dir = os.path.join(backend_root, "cloud_storage")
         target_names = {c[1].lower(): c for c in candidates if c[1]}
         if os.path.isdir(cloud_dir):
@@ -403,6 +463,199 @@ async def run_qc_automation_for_work_order(
             status_code=404,
             detail=f"Could not retrieve PDF bytes for '{first_name}' from S3 or local storage. Upload the PDF directly to analyze.",
         )
+
+    return pdf_bytes, s3_key, file_name, doc_id
+
+
+def _execute_precheck_background_job(
+    job_id: str,
+    work_order_id: str,
+    user_id: str,
+    force: bool = False,
+) -> None:
+    """Background worker that executes automated drawing pre-check and caches in ai_drawing_inspections."""
+    db = SessionLocal()
+    try:
+        wo = db.get(WorkOrder, work_order_id)
+        user = db.get(User, user_id)
+        if not wo or not user:
+            _set_precheck_job(
+                job_id,
+                {
+                    "job_id": job_id,
+                    "status": "failed",
+                    "work_order_id": work_order_id,
+                    "cached": False,
+                    "error": "Work order or user not found.",
+                    "result": None,
+                },
+            )
+            return
+
+        pdf_bytes, s3_key, file_name, doc_id = _resolve_work_order_drawing_pdf(db, wo)
+
+        if not force:
+            cached_insp = _find_cached_inspection(db, wo.id, doc_id)
+            if cached_insp is not None:
+                _set_precheck_job(
+                    job_id,
+                    {
+                        "job_id": job_id,
+                        "status": "completed",
+                        "work_order_id": wo.id,
+                        "cached": True,
+                        "inspection_id": cached_insp.id,
+                        "result": _serialize_cached_inspection(cached_insp, wo),
+                        "error": None,
+                    },
+                )
+                return
+
+        result = _run_pipeline_on_pdf_bytes(
+            pdf_bytes=pdf_bytes,
+            filename=file_name,
+            current_user=user,
+            db=db,
+            work_order=wo,
+            existing_s3_key=s3_key,
+            drawing_doc_id=doc_id,
+        )
+        _set_precheck_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "status": "completed",
+                "work_order_id": wo.id,
+                "cached": False,
+                "inspection_id": result.get("inspection_id"),
+                "result": result,
+                "error": None,
+            },
+        )
+    except HTTPException as exc:
+        _set_precheck_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "status": "failed",
+                "work_order_id": work_order_id,
+                "cached": False,
+                "error": str(exc.detail),
+                "result": None,
+            },
+        )
+    except Exception as exc:
+        _set_precheck_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "status": "failed",
+                "work_order_id": work_order_id,
+                "cached": False,
+                "error": str(exc),
+                "result": None,
+            },
+        )
+    finally:
+        db.close()
+
+
+@router.post("/work-orders/{work_order_id}/precheck")
+async def enqueue_work_order_drawing_precheck(
+    work_order_id: str,
+    background_tasks: BackgroundTasks,
+    force: bool = Query(default=False, description="Bypass ai_drawing_inspections cache and recompute"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Phase 19: Queue AI Drawing Pre-Check as a background task and return job_id immediately."""
+    _require_qc_automation_access(current_user)
+    wo = db.get(WorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(status_code=404, detail="Work order not found.")
+
+    job_id = str(uuid.uuid4())
+
+    # Check ai_drawing_inspections cache first so we don't recompute the same drawing twice
+    if not force:
+        candidates = _resolve_work_order_drawing_candidates(db, wo)
+        latest_doc_id = candidates[0][2] if candidates else None
+        cached_insp = _find_cached_inspection(db, wo.id, latest_doc_id)
+        if cached_insp is not None:
+            cached_result = _serialize_cached_inspection(cached_insp, wo)
+            _set_precheck_job(
+                job_id,
+                {
+                    "job_id": job_id,
+                    "status": "completed",
+                    "work_order_id": wo.id,
+                    "cached": True,
+                    "inspection_id": cached_insp.id,
+                    "result": cached_result,
+                    "error": None,
+                },
+            )
+            return {
+                "job_id": job_id,
+                "status": "completed",
+                "cached": True,
+                "work_order_id": wo.id,
+                "inspection_id": cached_insp.id,
+            }
+
+    _set_precheck_job(
+        job_id,
+        {
+            "job_id": job_id,
+            "status": "processing",
+            "work_order_id": wo.id,
+            "cached": False,
+            "inspection_id": None,
+            "result": None,
+            "error": None,
+        },
+    )
+    background_tasks.add_task(
+        _execute_precheck_background_job,
+        job_id,
+        wo.id,
+        current_user.id,
+        force,
+    )
+    return {
+        "job_id": job_id,
+        "status": "processing",
+        "cached": False,
+        "work_order_id": wo.id,
+    }
+
+
+@router.get("/precheck/status/{job_id}")
+async def get_work_order_precheck_status(
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Phase 19: Poll background AI Drawing Pre-Check job status and result."""
+    _require_qc_automation_access(current_user)
+    job = _get_precheck_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Pre-check job not found.")
+    return job
+
+
+@router.post("/work-orders/{work_order_id}/run")
+async def run_qc_automation_for_work_order(
+    work_order_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Fetch the latest shop drawing PDF for a Work Order from S3/vault and run automated QC (R1-R6 + B1)."""
+    _require_qc_automation_access(current_user)
+    wo = db.get(WorkOrder, work_order_id)
+    if not wo:
+        raise HTTPException(status_code=404, detail="Work order not found.")
+
+    pdf_bytes, s3_key, file_name, doc_id = _resolve_work_order_drawing_pdf(db, wo)
 
     return _run_pipeline_on_pdf_bytes(
         pdf_bytes=pdf_bytes,
@@ -872,7 +1125,19 @@ async def reject_work_order_from_qc_automation(
     db.commit()
     db.refresh(wo)
 
-    # Action 4: Real-time WebSocket broadcast to Engineer's channel
+    # Phase 19 (Fix 5): Invalidate cached KPI & project analytics instead of synchronous KPI recalculation
+    try:
+        from app.api.v1.endpoints.hr_kpi import invalidate_user_kpi_cache
+        from app.api.v1.endpoints.project_analytics import invalidate_project_analytics_cache
+
+        if engineer_id:
+            invalidate_user_kpi_cache(engineer_id)
+        invalidate_project_analytics_cache(db, wo.project_id)
+        db.commit()
+    except Exception:
+        pass
+
+    # Action 4: Real-time WebSocket broadcast to Engineer's channel (synchronous & fast)
     ws_delivered = False
     if engineer_id:
         try:

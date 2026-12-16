@@ -326,10 +326,11 @@ def list_chat_threads(
 @router.get("/messages/{thread_id}")
 def get_thread_messages(
     thread_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_user),
 ) -> Dict[str, Any]:
-    """Fetch chronological message history for a Group (`group:*`) or DM (`dm:<user_id>` or `<user_id>`)."""
+    """Fetch the last `limit` messages (chronological order) for a Group (`group:*`, `project:*`) or DM."""
     tid = (thread_id or "").strip()
     if not tid:
         raise HTTPException(status_code=400, detail="thread_id is required.")
@@ -339,10 +340,11 @@ def get_thread_messages(
         rows = (
             db.query(TeamMessage)
             .filter(TeamMessage.group_id == gid)
-            .order_by(TeamMessage.created_at.asc())
-            .limit(200)
+            .order_by(TeamMessage.created_at.desc())
+            .limit(limit)
             .all()
         )
+        rows.reverse()
     else:
         other_id = tid[3:] if tid.startswith("dm:") else tid
         rows = (
@@ -354,10 +356,11 @@ def get_thread_messages(
                     and_(TeamMessage.sender_id == other_id, TeamMessage.receiver_id == current_user.id),
                 ),
             )
-            .order_by(TeamMessage.created_at.asc())
-            .limit(200)
+            .order_by(TeamMessage.created_at.desc())
+            .limit(limit)
             .all()
         )
+        rows.reverse()
 
     sender_ids = {r.sender_id for r in rows}
     sender_map = (

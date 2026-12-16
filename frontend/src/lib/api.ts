@@ -1402,8 +1402,17 @@ export const adminUsersAPI = {
 export const workOrderAPI = {
   get: (workOrderId: string) =>
     apiFetch<WorkOrderRecord>(`/work-orders/${workOrderId}`),
-  list: (projectId: string) =>
-    apiFetch<WorkOrderRecord[]>(`/projects/${projectId}/work-orders`),
+  list: (
+    projectId: string,
+    options?: { summary?: boolean; limit?: number; skip?: number }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.summary !== undefined) qs.set('summary', String(options.summary));
+    if (options?.limit !== undefined) qs.set('limit', String(options.limit));
+    if (options?.skip !== undefined) qs.set('skip', String(options.skip));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiFetch<WorkOrderRecord[]>(`/projects/${projectId}/work-orders${suffix}`);
+  },
   getHourRates: () =>
     apiFetch<{ work_type_rates: Record<string, number>; qc_hours_ratio: number }>(
       '/work-orders/hour-rates'
@@ -4293,9 +4302,9 @@ export interface TeamChatSearchHit {
 export const teamChatAPI = {
   listThreads: () =>
     apiFetch<{ items: TeamChatThread[]; total: number }>('/chat/threads'),
-  getMessages: (threadId: string) =>
+  getMessages: (threadId: string, limit: number = 50) =>
     apiFetch<{ thread_id: string; items: TeamChatMessage[]; total: number }>(
-      `/chat/messages/${encodeURIComponent(threadId)}`
+      `/chat/messages/${encodeURIComponent(threadId)}?limit=${limit}`
     ),
   sendMessage: (payload: {
     thread_id?: string;

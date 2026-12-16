@@ -10,9 +10,9 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.endpoints.auth import get_current_user
 from app.core.database import get_db
@@ -540,37 +540,105 @@ async def preview_millwork_estimate(
     }
 
 
+def serialize_work_order_summary(
+    wo: WorkOrder,
+    users_by_id: Optional[Dict[str, User]] = None,
+) -> Dict[str, Any]:
+    """Lightweight Work Order payload for Kanban, Gantt, and summary lists (no breakdowns/documents)."""
+    users_by_id = users_by_id or {}
+    eng_uid = wo.assigned_engineer_id or wo.engineer_id or wo.assigned_to
+    eng_user = users_by_id.get(eng_uid) if eng_uid else None
+    eng_2d_user = users_by_id.get(wo.assigned_2d_engineer_id) if wo.assigned_2d_engineer_id else None
+
+    def _iso(val: Any) -> Optional[str]:
+        if isinstance(val, (date, datetime)):
+            return val.isoformat()
+        return str(val) if val else None
+
+    return {
+        "id": wo.id,
+        "project_id": wo.project_id,
+        "wo_number": wo.wo_number,
+        "code": wo.code or wo.wo_number,
+        "title": wo.title or wo.room_name or wo.scope,
+        "room_name": wo.room_name,
+        "scope": wo.scope,
+        "status": wo.status,
+        "eng_status": wo.eng_status,
+        "qc_status": wo.qc_status,
+        "stage": wo.stage,
+        "priority": wo.priority,
+        "due_date": _iso(wo.due_date),
+        "target_date": _iso(wo.target_date),
+        "eng_planned_date": _iso(wo.eng_planned_date),
+        "qc_planned_date": _iso(wo.qc_planned_date),
+        "created_at": _iso(wo.created_at),
+        "updated_at": _iso(wo.updated_at),
+        "estimated_hours": float(wo.eng_estimated_hours or wo.estimated_hours or wo.budget_hours or 0.0),
+        "estimated_engineer_hours": float(wo.estimated_engineer_hours or wo.eng_estimated_hours or 0.0),
+        "actual_hours": float(wo.eng_actual_hours or wo.actual_hours or 0.0),
+        "assigned_engineer_id": eng_uid,
+        "engineer_name": eng_user.name if eng_user else wo.assigned_lead,
+        "assigned_2d_engineer_name": eng_2d_user.name if eng_2d_user else (eng_user.name if eng_user else None),
+    }
+
+
 @router.get("/projects/{project_id}/work-orders")
 async def list_project_work_orders(
     project_id: str,
+    summary: bool = Query(default=False, description="Return lightweight summary fields without breakdowns"),
+    limit: int = Query(default=20, ge=1, le=500),
+    skip: int = Query(default=0, ge=0),
     project: Project = Depends(require_project_access),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(WorkOrder)
-        .filter(WorkOrder.project_id == project.id)
-        .order_by(WorkOrder.wo_number.asc())
-        .all()
-    )
+    base_q = db.query(WorkOrder).filter(WorkOrder.project_id == project.id)
     role_str = _normalize_role(current_user.role)
     if role_str == "engineer":
-        has_any_assigned = any(
-            (w.assigned_engineer_id or w.assigned_2d_engineer_id or w.engineer_id or w.assigned_to)
-            for w in rows
+        has_any_assigned = (
+            db.query(WorkOrder.id)
+            .filter(
+                WorkOrder.project_id == project.id,
+                or_(
+                    WorkOrder.assigned_engineer_id.isnot(None),
+                    WorkOrder.assigned_2d_engineer_id.isnot(None),
+                    WorkOrder.engineer_id.isnot(None),
+                    WorkOrder.assigned_to.isnot(None),
+                ),
+            )
+            .first()
+            is not None
         )
         if has_any_assigned:
-            rows = [
-                w
-                for w in rows
-                if (w.assigned_engineer_id == current_user.id)
-                or (w.assigned_2d_engineer_id == current_user.id)
-                or (w.engineer_id == current_user.id)
-                or (w.assigned_to == current_user.id)
-            ]
+            base_q = base_q.filter(
+                or_(
+                    WorkOrder.assigned_engineer_id == current_user.id,
+                    WorkOrder.assigned_2d_engineer_id == current_user.id,
+                    WorkOrder.engineer_id == current_user.id,
+                    WorkOrder.assigned_to == current_user.id,
+                )
+            )
+
+    if not summary:
+        base_q = base_q.options(
+            selectinload(WorkOrder.breakdowns),
+            selectinload(WorkOrder.documents),
+        )
+
+    rows = (
+        base_q.order_by(WorkOrder.wo_number.asc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
+    users_map = _load_users_map(db, rows)
+    if summary:
+        return [serialize_work_order_summary(wo, users_map) for wo in rows]
+
     wo_ids = [w.id for w in rows]
     tasks_by_wo: Dict[str, List[Task]] = {wid: [] for wid in wo_ids}
-    breakdowns_by_wo: Dict[str, List[WorkOrderBreakdown]] = {wid: [] for wid in wo_ids}
     if wo_ids:
         all_tasks = (
             db.query(Task)
@@ -581,23 +649,13 @@ async def list_project_work_orders(
         for t in all_tasks:
             tasks_by_wo.setdefault(t.work_order_id, []).append(t)
 
-        all_breakdowns = (
-            db.query(WorkOrderBreakdown)
-            .filter(WorkOrderBreakdown.work_order_id.in_(wo_ids))
-            .order_by(WorkOrderBreakdown.sequence_order.asc(), WorkOrderBreakdown.created_at.asc())
-            .all()
-        )
-        for b in all_breakdowns:
-            breakdowns_by_wo.setdefault(b.work_order_id, []).append(b)
-
-    users_map = _load_users_map(db, rows)
     return [
         serialize_work_order(
             wo,
             tasks_by_wo.get(wo.id, []),
             users_map,
             project,
-            breakdowns_by_wo.get(wo.id, []),
+            list(wo.breakdowns or []),
         )
         for wo in rows
     ]
@@ -1846,13 +1904,15 @@ async def start_breakdown_timer(
     from app.api.v1.endpoints.hr_worklogs import require_morning_plan_for_work
     require_morning_plan_for_work(db, current_user)
 
-    # Auto-stop any existing running timer for this user
+    # Phase 19: Lock only this user's active timer row(s) via (user_id, end_time) index + FOR UPDATE
     running_logs = (
         db.query(TimeLog)
         .filter(
             TimeLog.user_id == current_user.id,
-            (TimeLog.is_running.is_(True)) | (TimeLog.start_time.isnot(None) & TimeLog.end_time.is_(None)),
+            TimeLog.end_time.is_(None),
+            (TimeLog.is_running.is_(True)) | (TimeLog.start_time.isnot(None)),
         )
+        .with_for_update()
         .all()
     )
     now = datetime.now(timezone.utc)
@@ -1870,6 +1930,7 @@ async def start_breakdown_timer(
             prev_b = db.get(WorkOrderBreakdown, r.breakdown_id)
             if prev_b:
                 prev_b.actual_hours = round(float(prev_b.actual_hours or 0.0) + r.hours, 2)
+    db.flush()
 
     b.status = "In Progress"
     if b.category == "engineering":
@@ -1878,21 +1939,41 @@ async def start_breakdown_timer(
             wo.status = "In Progress"
             wo.stage = "In Progress"
 
-    log = TimeLog(
-        project_id=wo.project_id,
-        work_order_id=wo.id,
-        breakdown_id=b.id,
-        user_id=current_user.id,
-        hours=0.0,
-        work_date=now.date(),
-        start_time=now,
-        started_at=now,
-        is_running=True,
-        notes=f"WBS Timer: {b.task_name} ({wo.code or wo.wo_number})",
-    )
-    db.add(log)
+    import uuid as _uuid
+
+    new_log_id = str(_uuid.uuid4())
+    log_values = {
+        "id": new_log_id,
+        "project_id": wo.project_id,
+        "organization_id": wo.organization_id or current_user.organization_id,
+        "work_order_id": wo.id,
+        "breakdown_id": b.id,
+        "user_id": current_user.id,
+        "hours": 0.0,
+        "work_date": now.date(),
+        "start_time": now,
+        "end_time": None,
+        "started_at": now,
+        "ended_at": None,
+        "is_running": True,
+        "notes": f"WBS Timer: {b.task_name} ({wo.code or wo.wo_number})",
+        "created_at": now,
+    }
+    dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+    if dialect_name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+
+    res = db.execute(dialect_insert(TimeLog).values(**log_values).on_conflict_do_nothing())
+    if res.rowcount == 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="You already have an active timer running. Stop the current timer before starting a new one.",
+        )
     db.commit()
-    db.refresh(log)
+    log = db.get(TimeLog, new_log_id)
 
     return {
         "id": log.id,

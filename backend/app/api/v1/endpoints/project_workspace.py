@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.api.v1.endpoints.admin_work_orders import WO_MANAGER_ROLES
 from app.api.v1.endpoints.auth import get_current_user
@@ -677,9 +677,16 @@ async def get_work_order_by_id(
     """Return a single work order with the Phase 13 `can_start_work` Morning Plan flag."""
     from app.api.v1.endpoints.admin_work_orders import _load_users_map, serialize_work_order
     from app.api.v1.endpoints.hr_worklogs import has_submitted_morning_plan_today
-    from app.models.operations import WorkOrderBreakdown
 
-    wo = db.get(WorkOrder, work_order_id)
+    wo = (
+        db.query(WorkOrder)
+        .options(
+            selectinload(WorkOrder.breakdowns),
+            selectinload(WorkOrder.documents),
+        )
+        .filter(WorkOrder.id == work_order_id)
+        .first()
+    )
     if not wo:
         raise HTTPException(status_code=404, detail="Work order not found.")
     if _normalize_role(current_user.role) == "client":
@@ -687,12 +694,7 @@ async def get_work_order_by_id(
 
     project = db.get(Project, wo.project_id)
     users_map = _load_users_map(db, [wo])
-    breakdowns = (
-        db.query(WorkOrderBreakdown)
-        .filter(WorkOrderBreakdown.work_order_id == wo.id)
-        .order_by(WorkOrderBreakdown.sequence_order.asc())
-        .all()
-    )
+    breakdowns = list(wo.breakdowns or [])
     payload = serialize_work_order(wo, [], users_map, project, breakdowns)
     payload["can_start_work"] = has_submitted_morning_plan_today(db, current_user)
     return payload
@@ -720,13 +722,15 @@ async def start_work_order_timer_by_id(
 
     require_morning_plan_for_work(db, current_user)
 
-    # Prevent multiple active timers for the same user or duplicate active timer on the same work order
+    # Phase 19: Row-level SELECT ... FOR UPDATE using (user_id, end_time) index
     active_for_user = (
         db.query(TimeLog)
         .filter(
             TimeLog.user_id == current_user.id,
-            (TimeLog.is_running.is_(True)) | (TimeLog.start_time.isnot(None) & TimeLog.end_time.is_(None)),
+            TimeLog.end_time.is_(None),
+            (TimeLog.is_running.is_(True)) | (TimeLog.start_time.isnot(None)),
         )
+        .with_for_update()
         .first()
     )
     if active_for_user:
@@ -755,25 +759,45 @@ async def start_work_order_timer_by_id(
         wo.status = "In Progress"
         wo.stage = "In Progress"
 
-    log = TimeLog(
-        project_id=wo.project_id,
-        work_order_id=wo.id,
-        breakdown_id=bd_obj.id if bd_obj else None,
-        user_id=current_user.id,
-        hours=0.0,
-        work_date=now.date(),
-        start_time=now,
-        end_time=None,
-        duration_minutes=None,
-        started_at=now,
-        ended_at=None,
-        is_running=True,
-        notes=(payload.notes if (payload and payload.notes) else None)
+    new_log_id = str(uuid.uuid4())
+    log_values = {
+        "id": new_log_id,
+        "project_id": wo.project_id,
+        "organization_id": wo.organization_id or current_user.organization_id,
+        "work_order_id": wo.id,
+        "breakdown_id": bd_obj.id if bd_obj else None,
+        "user_id": current_user.id,
+        "hours": 0.0,
+        "work_date": now.date(),
+        "start_time": now,
+        "end_time": None,
+        "duration_minutes": None,
+        "started_at": now,
+        "ended_at": None,
+        "is_running": True,
+        "notes": (payload.notes if (payload and payload.notes) else None)
         or (f"WBS step: {bd_obj.task_name}" if bd_obj else f"Work order timer on {wo.code or wo.wo_number}"),
-    )
-    db.add(log)
+        "created_at": now,
+    }
+
+    # Phase 19: INSERT ... ON CONFLICT DO NOTHING prevents duplicate active timers under concurrency
+    dialect_name = db.bind.dialect.name if db.bind is not None else "sqlite"
+    if dialect_name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+
+    insert_stmt = dialect_insert(TimeLog).values(**log_values).on_conflict_do_nothing()
+    res = db.execute(insert_stmt)
+    if res.rowcount == 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="You already have an active timer running. Stop the current timer before starting a new one.",
+        )
+
     db.commit()
-    db.refresh(log)
+    log = db.get(TimeLog, new_log_id)
 
     return {
         "id": log.id,
