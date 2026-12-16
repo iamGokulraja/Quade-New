@@ -44,6 +44,7 @@ from app.models.employee import (
     AIKnowledgeChunk,
     AIGatewayLog,
     AIDrawingInspection,
+    AIChatAttachment,
 )
 from app.models.client_portal import (
     ProjectRoom,

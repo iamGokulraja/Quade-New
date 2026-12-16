@@ -2191,10 +2191,33 @@ export const aiPlatformAPI = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  uploadChatAttachment: async (file: File) => {
+    const token = tokenManager.get();
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${API_BASE}/ai/chat/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `File upload failed (HTTP ${res.status})`);
+    }
+    return res.json() as Promise<{
+      attachment_id: string;
+      file_name: string;
+      file_type: string;
+      s3_key: string;
+      s3_url: string;
+      extracted_text_preview: string;
+    }>;
+  },
   ask: (payload: {
     question: string
     project_id?: string | null
     work_order_id?: string | null
+    attachment_id?: string | null
     history?: Array<{ role: 'user' | 'assistant'; content: string }>
   }) =>
     apiFetch<AskQuadeAIResponseRecord>('/ai/chat', {

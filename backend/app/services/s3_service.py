@@ -249,6 +249,36 @@ def build_moments_s3_key(*, file_name: str, user_id: str) -> str:
     return f"{S3_ZONE_MOMENTS}/{safe_user}/{safe_file}"
 
 
+def build_ai_chat_s3_key(*, user_id: str, file_name: str, timestamp: Optional[str] = None) -> str:
+    """QUADE AI Chatbot Attachment Folder: `ai_chat/{user_id}/{timestamp}_{filename}`."""
+    from datetime import datetime, timezone
+
+    ts = timestamp or datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    safe_user = _clean_segment(user_id, "user")
+    safe_file = _clean_segment(os.path.basename(file_name or "attachment.bin"), "attachment.bin")
+    return f"ai_chat/{safe_user}/{ts}_{safe_file}"
+
+
+def upload_bytes_to_s3(
+    s3_key: str,
+    content: bytes,
+    content_type: str = "application/octet-stream",
+) -> Optional[str]:
+    """Upload raw bytes directly to S3 and return a presigned download URL (or None if S3 creds are unconfigured)."""
+    cfg = _get_s3_config()
+    bucket = cfg.get("bucket")
+    if not bucket or not cfg.get("access_key") or not cfg.get("secret_key"):
+        return None
+    client = get_s3_client()
+    client.put_object(
+        Bucket=bucket,
+        Key=s3_key,
+        Body=content,
+        ContentType=content_type or "application/octet-stream",
+    )
+    return str(generate_presigned_download_url(s3_key))
+
+
 def build_intake_s3_key(
     *,
     file_name: str,

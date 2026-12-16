@@ -174,6 +174,8 @@ export default function QuadeAiPetChatbot() {
   const [showHistory, setShowHistory] = useState(false);
   const [showDocuments, setShowDocuments] = useState(false);
   const [selectedDocs, setSelectedDocs] = useState<string[]>([]);
+  const [attachedFile, setAttachedFile] = useState<{ attachment_id: string; file_name: string } | null>(null);
+  const [uploadToast, setUploadToast] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedCitationKey, setExpandedCitationKey] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatTurn[]>([]);
@@ -270,9 +272,12 @@ export default function QuadeAiPetChatbot() {
     opts?: { regenerateMessageId?: string }
   ) => {
     const trimmed = questionText.trim();
-    if (!trimmed || loading) return;
+    if ((!trimmed && !attachedFile) || loading) return;
+    const effectivePrompt = trimmed || `Please summarize and analyze the attached file (${attachedFile?.file_name}).`;
+    const activeAttachment = attachedFile;
 
     setErrorMsg('');
+    setUploadToast(null);
     setShowHistory(false);
     setShowDocuments(false);
 
@@ -280,30 +285,35 @@ export default function QuadeAiPetChatbot() {
       const userTurn: ChatTurn = {
         id: `user-${Date.now()}`,
         sender: 'user',
-        text: trimmed,
+        text: activeAttachment
+          ? `📎 ${activeAttachment.file_name}\n${effectivePrompt}`
+          : effectivePrompt,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, userTurn]);
       setInput('');
+      setAttachedFile(null);
     }
 
     setLoading(true);
 
-    // Use RAG engineering endpoint when user asks a technical AWI/Blum/millwork question in English with no attached docs
-    const lower = trimmed.toLowerCase();
+    // Use /api/v1/ai/chat whenever a file attachment is attached or for technical AWI/Blum/millwork RAG questions
+    const lower = effectivePrompt.toLowerCase();
     const isTechnicalRag =
-      language === 'en' &&
-      selectedDocs.length === 0 &&
-      !opts?.regenerateMessageId &&
-      roleKey !== 'client' &&
-      TECHNICAL_KEYWORDS.some((kw) => lower.includes(kw));
+      Boolean(activeAttachment) ||
+      (language === 'en' &&
+        selectedDocs.length === 0 &&
+        !opts?.regenerateMessageId &&
+        roleKey !== 'client' &&
+        TECHNICAL_KEYWORDS.some((kw) => lower.includes(kw)));
 
     try {
       if (isTechnicalRag) {
         const res = await aiPlatformAPI.ask({
-          question: trimmed,
+          question: effectivePrompt,
           project_id: activeProjectId,
           work_order_id: activeWorkOrderId,
+          attachment_id: activeAttachment?.attachment_id || null,
           history: messages.slice(-12).map((m) => ({
             role: m.sender === 'user' ? 'user' : 'assistant',
             content: m.text,
@@ -391,17 +401,34 @@ export default function QuadeAiPetChatbot() {
 
   const handleUploadFile = async (file?: File) => {
     if (!file) return;
+    const ext = `.${(file.name.split('.').pop() || '').toLowerCase()}`;
+    const allowed = new Set(['.pdf', '.xlsx', '.xlsm', '.csv', '.docx']);
+    if (!allowed.has(ext)) {
+      const msg = 'Unsupported file type. Please upload a PDF, XLSX, CSV, or DOCX file.';
+      setUploadToast(msg);
+      setTimeout(() => setUploadToast((curr) => (curr === msg ? null : curr)), 5000);
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      const msg = 'File is too large. Maximum supported size is 20 MB.';
+      setUploadToast(msg);
+      setTimeout(() => setUploadToast((curr) => (curr === msg ? null : curr)), 5000);
+      return;
+    }
+
     setUploadBusy(true);
     setErrorMsg('');
+    setUploadToast(null);
     try {
-      const saved = await quadeAssistAPI.uploadDocument(file);
-      await queryClient.invalidateQueries({ queryKey: ['assistant', 'documents'] });
-      setSelectedDocs((curr) =>
-        curr.length < 3 && !curr.includes(saved.id) ? [...curr, saved.id] : curr
-      );
-      setShowDocuments(true);
+      const saved = await aiPlatformAPI.uploadChatAttachment(file);
+      setAttachedFile({
+        attachment_id: saved.attachment_id,
+        file_name: saved.file_name,
+      });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'The file could not be processed.');
+      const msg = err?.message || 'File upload failed. Please try again.';
+      setUploadToast(msg);
+      setTimeout(() => setUploadToast((curr) => (curr === msg ? null : curr)), 5000);
     } finally {
       setUploadBusy(false);
     }
@@ -822,16 +849,44 @@ export default function QuadeAiPetChatbot() {
                   )}
                 </div>
 
-                {/* Selected Document Chips */}
-                {selectedDocs.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 border-t border-slate-800 px-3 py-2">
+                {/* Upload Error Toast */}
+                {uploadToast && (
+                  <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                    <span className="truncate">{uploadToast}</span>
+                    <button
+                      type="button"
+                      onClick={() => setUploadToast(null)}
+                      className="text-rose-300 hover:text-white shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Uploaded Attachment Preview Chip + Selected Library Chips */}
+                {(attachedFile || selectedDocs.length > 0) && (
+                  <div className="flex flex-wrap gap-1.5 border-t border-[#25273a] px-3 py-2 bg-[#141520]">
+                    {attachedFile && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1a1b26] border border-[#25273a] px-2.5 py-1 text-[11px] font-medium text-[#a98ae8]">
+                        <span aria-hidden="true">📎</span>
+                        <span className="max-w-44 truncate">{attachedFile.file_name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttachedFile(null)}
+                          className="ml-0.5 text-[10px] text-slate-400 hover:text-white"
+                          title="Remove attachment"
+                        >
+                          (Remove)
+                        </button>
+                      </span>
+                    )}
                     {selectedDocs.map((id) => {
                       const doc = (documentsQ.data || []).find((d) => d.id === id);
                       if (!doc) return null;
                       return (
                         <span
                           key={id}
-                          className="inline-flex items-center gap-1 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] text-cyan-100"
+                          className="inline-flex items-center gap-1 rounded-full bg-[#1a1b26] border border-[#25273a] px-2.5 py-1 text-[10px] text-[#a98ae8]"
                         >
                           <FileText className="w-3 h-3" />
                           <span className="max-w-32 truncate">{doc.filename}</span>
@@ -850,7 +905,7 @@ export default function QuadeAiPetChatbot() {
                     e.preventDefault();
                     void sendQuestion(input);
                   }}
-                  className="border-t border-slate-700 bg-[#111C32] p-2.5"
+                  className="border-t border-[#25273a] bg-[#141520] p-2.5"
                 >
                   <div className="flex items-end gap-2">
                     <textarea
@@ -865,31 +920,35 @@ export default function QuadeAiPetChatbot() {
                       placeholder={
                         language === 'ta'
                           ? 'உங்கள் கேள்வியை எழுதுங்கள்…'
-                          : 'Ask about projects, specs, or attach files…'
+                          : attachedFile
+                          ? `Ask a question about ${attachedFile.file_name}…`
+                          : 'Ask about projects, specs, or attach PDF/Excel/Word…'
                       }
                       rows={1}
                       maxLength={4000}
-                      className="max-h-24 min-h-10 flex-1 resize-none rounded-xl border border-slate-700 bg-[#0D172A] px-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                      className="max-h-24 min-h-10 flex-1 resize-none rounded-xl border border-[#25273a] bg-[#101116] px-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-[#a98ae8] focus:outline-none"
                     />
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowDocuments((v) => !v);
-                        setShowHistory(false);
-                      }}
-                      title="Attach documents (PDF, DOCX, XLSX, CSV, TXT)"
+                      disabled={uploadBusy}
+                      onClick={() => fileRef.current?.click()}
+                      title="Attach file (PDF, XLSX, CSV, DOCX — max 20 MB)"
                       className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${
-                        selectedDocs.length
-                          ? 'bg-cyan-500/15 text-cyan-200'
+                        attachedFile || selectedDocs.length
+                          ? 'bg-[#1a1b26] border border-[#25273a] text-[#a98ae8]'
                           : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                      }`}
+                      } disabled:opacity-50`}
                     >
-                      <Paperclip className="w-4 h-4" />
+                      {uploadBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#a98ae8]" />
+                      ) : (
+                        <Paperclip className="w-4 h-4" />
+                      )}
                     </button>
                     <input
                       ref={fileRef}
                       type="file"
-                      accept=".pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md,application/pdf"
+                      accept=".pdf,.xlsx,.csv,.docx"
                       hidden
                       onChange={(e) => {
                         void handleUploadFile(e.target.files?.[0]);
@@ -898,8 +957,8 @@ export default function QuadeAiPetChatbot() {
                     />
                     <button
                       type="submit"
-                      disabled={!input.trim() || loading}
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40 transition"
+                      disabled={(!input.trim() && !attachedFile) || loading || uploadBusy}
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#a98ae8] hover:bg-[#9a78e0] text-[#101116] disabled:opacity-40 transition"
                       aria-label="Send"
                     >
                       <Send className="w-4 h-4" />

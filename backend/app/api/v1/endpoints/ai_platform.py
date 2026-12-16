@@ -7,11 +7,16 @@
 - G. AI Administration & Monitoring Dashboard (/api/v1/ai/monitoring/dashboard)
 """
 
+import csv
+import io
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import PurePath
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.auth import get_current_user
@@ -19,6 +24,7 @@ from app.core.database import get_db
 from app.core.rate_limit import get_user_or_ip_key, limiter
 from app.dependencies.auth import _normalize_role
 from app.models.employee import (
+    AIChatAttachment,
     AIDrawingInspection,
     AIGatewayLog,
     AIKnowledgeChunk,
@@ -49,7 +55,173 @@ class AIAskPayload(BaseModel):
     question: str
     project_id: Optional[str] = None
     work_order_id: Optional[str] = None
+    attachment_id: Optional[str] = None
     history: Optional[List[Dict[str, str]]] = None
+
+
+MAX_CHAT_ATTACHMENT_BYTES = 20 * 1024 * 1024  # 20 MB
+MAX_ATTACHMENT_TEXT_CHARS = 48_000
+ALLOWED_CHAT_EXTENSIONS = {".pdf", ".xlsx", ".xlsm", ".docx", ".csv"}
+_ATTACHMENT_TABLE_CHECKED = False
+
+
+def _ensure_ai_chat_attachments_table(db: Session) -> None:
+    """Idempotently ensure `ai_chat_attachments` exists on Neon Postgres / SQLite."""
+    global _ATTACHMENT_TABLE_CHECKED
+    if _ATTACHMENT_TABLE_CHECKED:
+        return
+    try:
+        db.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS ai_chat_attachments (
+                    id VARCHAR(36) PRIMARY KEY,
+                    user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    file_name VARCHAR(255) NOT NULL,
+                    file_type VARCHAR(50) NOT NULL,
+                    s3_key VARCHAR(512) NOT NULL,
+                    extracted_text TEXT NOT NULL DEFAULT '',
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+    _ATTACHMENT_TABLE_CHECKED = True
+
+
+def _extract_attachment_text(filename: str, content: bytes) -> tuple[str, str]:
+    """Extract clean text from PDF, Excel (XLSX/XLSM), CSV, or DOCX files."""
+    ext = PurePath(filename or "").suffix.lower()
+    if ext not in ALLOWED_CHAT_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported file type. Upload a PDF, XLSX, DOCX, or CSV file.",
+        )
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > MAX_CHAT_ATTACHMENT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="File exceeds the 20 MB size limit.",
+        )
+
+    extracted = ""
+    if ext == ".pdf":
+        # Prefer pypdf if installed, fall back to PyMuPDF (fitz) which is bundled in requirements.txt
+        try:
+            from pypdf import PdfReader  # type: ignore
+
+            reader = PdfReader(io.BytesIO(content), strict=False)
+            if reader.is_encrypted and not reader.decrypt(""):
+                raise HTTPException(status_code=400, detail="Password-protected PDFs are not supported.")
+            extracted = "\n".join((p.extract_text() or "") for p in reader.pages[:120])
+        except HTTPException:
+            raise
+        except ImportError:
+            try:
+                import fitz  # PyMuPDF
+
+                doc = fitz.open(stream=content, filetype="pdf")
+                try:
+                    pages_text = [doc[i].get_text("text") for i in range(min(len(doc), 120))]
+                finally:
+                    doc.close()
+                extracted = "\n".join(pages_text)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Could not extract text from PDF: {exc}") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not read PDF file: {exc}") from exc
+
+    elif ext in {".xlsx", ".xlsm"}:
+        # Prefer pandas if installed, fall back to openpyxl (bundled in requirements.txt)
+        try:
+            import pandas as pd  # type: ignore
+
+            sheets = pd.read_excel(io.BytesIO(content), sheet_name=None)
+            parts: List[str] = []
+            for sheet_name, df in sheets.items():
+                parts.append(f"=== Sheet: {sheet_name} ===")
+                parts.append(df.fillna("").head(300).to_csv(index=False))
+            extracted = "\n".join(parts)
+        except ImportError:
+            try:
+                import openpyxl
+
+                wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+                parts = []
+                try:
+                    for sheet_name in wb.sheetnames[:12]:
+                        ws = wb[sheet_name]
+                        parts.append(f"=== Sheet: {sheet_name} ===")
+                        row_count = 0
+                        for row in ws.iter_rows(values_only=True):
+                            vals = [str(v).strip() for v in row if v is not None and str(v).strip() != ""]
+                            if vals:
+                                parts.append(" | ".join(vals))
+                                row_count += 1
+                            if row_count >= 300:
+                                break
+                finally:
+                    wb.close()
+                extracted = "\n".join(parts)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Could not read Excel workbook: {exc}") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not read Excel workbook: {exc}") from exc
+
+    elif ext == ".csv":
+        try:
+            decoded = content.decode("utf-8", errors="replace")
+            reader = csv.reader(io.StringIO(decoded))
+            lines = []
+            for idx, row in enumerate(reader):
+                if idx >= 400:
+                    break
+                joined = " | ".join(cell.strip() for cell in row if cell.strip())
+                if joined:
+                    lines.append(joined)
+            extracted = "\n".join(lines)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not read CSV file: {exc}") from exc
+
+    elif ext == ".docx":
+        # Prefer python-docx if installed, fall back to stdlib zipfile + XML extraction
+        try:
+            from docx import Document as DocxDocument  # type: ignore
+
+            doc = DocxDocument(io.BytesIO(content))
+            parts = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+            for table in doc.tables:
+                for row in table.rows:
+                    row_txt = " | ".join(cell.text.strip() for cell in row.cells if cell.text.strip())
+                    if row_txt:
+                        parts.append(row_txt)
+            extracted = "\n".join(parts)
+        except ImportError:
+            try:
+                with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                    xml_bytes = zf.read("word/document.xml")
+                root = ET.fromstring(xml_bytes)
+                ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+                paragraphs = []
+                for p in root.findall(".//w:p", ns):
+                    texts = [t.text for t in p.findall(".//w:t", ns) if t.text]
+                    line = "".join(texts).strip()
+                    if line:
+                        paragraphs.append(line)
+                extracted = "\n".join(paragraphs)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Could not read DOCX file: {exc}") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Could not read DOCX file: {exc}") from exc
+
+    cleaned = extracted.strip()
+    if len(cleaned) > MAX_ATTACHMENT_TEXT_CHARS:
+        cleaned = cleaned[:MAX_ATTACHMENT_TEXT_CHARS] + "\n...[truncated]"
+    return ext.lstrip("."), cleaned
 
 
 class AIFeedbackPayload(BaseModel):
@@ -215,6 +387,57 @@ async def search_knowledge_hybrid(
     }
 
 
+@router.post("/chat/upload", status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/minute", key_func=get_user_or_ip_key)
+async def upload_ai_chat_attachment(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Upload a PDF, Excel (XLSX/XLSM), CSV, or DOCX file to S3, extract its text, and persist in ai_chat_attachments."""
+    from app.services.s3_service import build_ai_chat_s3_key, upload_bytes_to_s3
+
+    _ensure_ai_chat_attachments_table(db)
+
+    file_name = (file.filename or "document.pdf").strip()
+    content = await file.read()
+    file_type, extracted_text = _extract_attachment_text(file_name, content)
+
+    s3_key = build_ai_chat_s3_key(user_id=current_user.id, file_name=file_name)
+    s3_url: Optional[str] = None
+    try:
+        s3_url = upload_bytes_to_s3(
+            s3_key,
+            content,
+            content_type=file.content_type or "application/octet-stream",
+        )
+    except Exception:
+        # Keep extraction working even if S3 credentials are absent or temporarily unreachable
+        s3_url = None
+
+    attachment = AIChatAttachment(
+        user_id=current_user.id,
+        file_name=file_name,
+        file_type=file_type,
+        s3_key=s3_key,
+        extracted_text=extracted_text,
+    )
+    db.add(attachment)
+    db.commit()
+    db.refresh(attachment)
+
+    preview = extracted_text[:400] + ("..." if len(extracted_text) > 400 else "")
+    return {
+        "attachment_id": attachment.id,
+        "file_name": attachment.file_name,
+        "file_type": attachment.file_type,
+        "s3_key": attachment.s3_key,
+        "s3_url": s3_url or f"s3://{s3_key}",
+        "extracted_text_preview": preview,
+    }
+
+
 @router.post("/ask")
 @router.post("/chat")
 @limiter.limit("10/minute", key_func=get_user_or_ip_key)
@@ -224,13 +447,28 @@ async def ask_quade_ai_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Real AI Gateway Chat (/api/v1/ai/chat & /ask): Top-5 BGE-M3 RAG + vLLM/Groq/OpenAI/Ollama."""
+    """Real AI Gateway Chat (/api/v1/ai/chat & /ask): Top-5 BGE-M3 RAG + optional uploaded attachment + Groq/vLLM/OpenAI."""
     if not (payload.question or "").strip():
         raise HTTPException(status_code=400, detail="Question is required.")
+
+    effective_question = payload.question.strip()
+    if payload.attachment_id:
+        _ensure_ai_chat_attachments_table(db)
+        att = db.get(AIChatAttachment, payload.attachment_id)
+        if not att or att.user_id != current_user.id:
+            raise HTTPException(status_code=404, detail="Attached file not found.")
+        snippet = (att.extracted_text or "").strip()[:16_000]
+        effective_question = (
+            f"The user attached a file ({att.file_name}). "
+            f"Here is the extracted content:\n{snippet or '[No readable text found in file]'}\n\n"
+            f"Answer the question based on this.\n\n"
+            f"Question: {effective_question}"
+        )
+
     return await run_ask_quade_ai_gateway(
         db,
         user=current_user,
-        question=payload.question,
+        question=effective_question,
         project_id=payload.project_id,
         work_order_id=payload.work_order_id,
         history=payload.history,

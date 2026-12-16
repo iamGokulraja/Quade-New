@@ -246,3 +246,17 @@ class SnapShort(Base):
     content = Column(String(280), nullable=False)
     created_at = Column(DateTime, default=_now, nullable=False)
 
+
+class AIChatAttachment(Base):
+    """Uploaded file attachment + extracted text for QUADE AI Chatbot Q&A."""
+
+    __tablename__ = "ai_chat_attachments"
+
+    id = Column(String(36), primary_key=True, default=_uuid)
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    file_name = Column(String(255), nullable=False)
+    file_type = Column(String(50), nullable=False)
+    s3_key = Column(String(512), nullable=False)
+    extracted_text = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime, default=_now, nullable=False)
+
